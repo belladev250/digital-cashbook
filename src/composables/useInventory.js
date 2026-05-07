@@ -1,6 +1,7 @@
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { db } from '../firebase/config'
 import { useAuthStore } from '../stores/auth'
+import { useInventoryStore } from '../stores/inventory'
 import { 
   collection, 
   query, 
@@ -19,26 +20,13 @@ import {
 
 export function useInventory() {
   const authStore = useAuthStore()
-  const products = ref([])
-  const loading = ref(true)
+  const inventoryStore = useInventoryStore()
+  const products = computed(() => inventoryStore.products)
+  const loading = computed(() => inventoryStore.loading.products)
 
   const fetchProducts = () => {
-    if (!authStore.currentPropertyId) return () => {}
-
-    loading.value = true
-    const q = query(
-      collection(db, 'inv_products'), 
-      where('propertyId', '==', authStore.currentPropertyId),
-      orderBy('name', 'asc')
-    )
-    
-    return onSnapshot(q, (snapshot) => {
-      products.value = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }))
-      loading.value = false
-    })
+    // Products are handled by the store now
+    return () => {}
   }
 
   const addProduct = async (data) => {
@@ -55,7 +43,24 @@ export function useInventory() {
       updatedAt: serverTimestamp(),
       status: 'Active'
     }
-    return await addDoc(collection(db, 'inv_products'), product)
+    const docRef = await addDoc(collection(db, 'inv_products'), product)
+
+    // Create initial batch for opening stock
+    if (data.openingStock > 0) {
+      await addDoc(collection(db, 'inv_batches'), {
+        productId: docRef.id,
+        propertyId: authStore.currentPropertyId,
+        quantityReceived: data.openingStock,
+        remainingQuantity: data.openingStock,
+        unitBuyPrice: data.unitBuyPrice || 0,
+        unitSellPrice: data.unitSellPrice || 0,
+        dateReceived: new Date(),
+        batchNumber: 'INITIAL-STOCK',
+        createdAt: serverTimestamp()
+      })
+    }
+
+    return docRef
   }
 
   const updateProduct = async (id, data) => {

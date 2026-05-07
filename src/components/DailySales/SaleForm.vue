@@ -9,12 +9,23 @@
       <form @submit.prevent="handleSubmit" class="form-grid">
         <div class="form-group span-2">
           <label>Product</label>
-          <select v-model="selectedProductId" required class="input" @change="handleProductChange">
-            <option value="">Select Product</option>
-            <option v-for="p in activeProducts" :key="p.id" :value="p.id">
-              {{ p.name }} (Stock: {{ p.currentStock }})
-            </option>
-          </select>
+          <div class="product-search-container">
+            <div class="search-input-wrapper">
+              <Search :size="16" class="search-icon" />
+              <input 
+                type="text" 
+                v-model="productSearch" 
+                placeholder="Search product name..." 
+                class="input search-input"
+              />
+            </div>
+            <select v-model="selectedProductId" required class="input" @change="handleProductChange">
+              <option value="">Select Product ({{ filteredProducts.length }} found)</option>
+              <option v-for="p in filteredProducts" :key="p.id" :value="p.id">
+                {{ p.name }} (Stock: {{ p.currentStock }})
+              </option>
+            </select>
+          </div>
         </div>
 
         <div class="form-group">
@@ -62,7 +73,14 @@
         </div>
 
         <div class="form-group span-2">
-          <button type="submit" class="btn btn-primary btn-block" :disabled="loading || !selectedProduct || selectedProduct.currentStock < form.quantity">
+          <div v-if="!activeCycle" class="alert alert-warning mb-4">
+            No active audit cycle found. Please open a cycle in Stock Audit page.
+          </div>
+          <button 
+            type="submit" 
+            class="btn btn-primary btn-block" 
+            :disabled="loading || !selectedProduct || selectedProduct.currentStock < form.quantity || !activeCycle"
+          >
             {{ loading ? 'Processing...' : 'Complete Sale' }}
           </button>
         </div>
@@ -73,18 +91,23 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { Search } from 'lucide-vue-next'
 import { useSales } from '../../composables/useSales'
-import { useInventory } from '../../composables/useInventory'
+import { useInventoryStore } from '../../stores/inventory'
 import { useAuthStore } from '../../stores/auth'
 
 const emit = defineEmits(['close', 'success'])
 
 const { addSale } = useSales()
-const { products, fetchProducts } = useInventory()
+const inventoryStore = useInventoryStore()
 const authStore = useAuthStore()
+
+const products = computed(() => inventoryStore.products)
+const activeCycle = computed(() => inventoryStore.activeCycle)
 
 const loading = ref(false)
 const selectedProductId = ref('')
+const productSearch = ref('')
 
 const form = reactive({
   productId: '',
@@ -98,11 +121,19 @@ const form = reactive({
 })
 
 onMounted(() => {
-  fetchProducts()
+  // Store handles initialization automatically via watch in inventoryStore
 })
 
 const activeProducts = computed(() => {
   return products.value.filter(p => p.status === 'Active')
+})
+
+const filteredProducts = computed(() => {
+  if (!productSearch.value) return activeProducts.value
+  const term = productSearch.value.toLowerCase()
+  return activeProducts.value.filter(p => 
+    p.name.toLowerCase().includes(term)
+  )
 })
 
 const selectedProduct = computed(() => {
@@ -204,5 +235,42 @@ const handleSubmit = async () => {
 .summary-row {
   display: flex;
   justify-content: space-between;
+}
+
+.alert {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.alert-warning {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.product-search-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.search-input-wrapper {
+  position: relative;
+}
+
+.search-input-wrapper .search-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-input-wrapper .search-input {
+  padding-left: 2.5rem;
+  font-size: 0.875rem;
 }
 </style>

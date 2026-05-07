@@ -33,7 +33,7 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach(async (to, from, next) => {
+router.beforeEach(async (to, from) => {
   const authStore = useAuthStore()
   
   // Wait for auth to initialize
@@ -45,13 +45,15 @@ router.beforeEach(async (to, from, next) => {
   const isAdmin = authStore.isAdmin
 
   if (to.meta.auth && !isAuthenticated) {
-    next('/login')
-  } else if (to.meta.guest && isAuthenticated) {
-    next('/')
-  } else if (to.meta.admin && !isAdmin) {
-    next('/') // Redirect non-admins away from admin pages
-  } else {
-    next()
+    return '/login'
+  } 
+  
+  if (to.meta.guest && isAuthenticated) {
+    return '/'
+  } 
+  
+  if (to.meta.admin && !isAdmin) {
+    return '/' // Redirect non-admins away from admin pages
   }
 })
 

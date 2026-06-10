@@ -18,17 +18,29 @@ export const useInventoryStore = defineStore('inventory', () => {
   const authStore = useAuthStore()
   const activeCycle = ref(null)
   const products = ref([])
+  const batches = ref([])
+  const sales = ref([])
+  const movements = ref([])
   const loading = ref({
     cycle: true,
-    products: true
+    products: true,
+    batches: true,
+    sales: true,
+    movements: true
   })
 
   let unsubCycle = null
   let unsubProducts = null
+  let unsubBatches = null
+  let unsubSales = null
+  let unsubMovements = null
 
   const init = () => {
     if (unsubCycle) unsubCycle()
     if (unsubProducts) unsubProducts()
+    if (unsubBatches) unsubBatches()
+    if (unsubSales) unsubSales()
+    if (unsubMovements) unsubMovements()
 
     if (!authStore.currentPropertyId) return
 
@@ -51,12 +63,6 @@ export const useInventoryStore = defineStore('inventory', () => {
         }
       } else {
         activeCycle.value = null
-        // Auto-open if missing
-        try {
-          await openNewCycle()
-        } catch (err) {
-          console.error('Auto-open failed:', err)
-        }
       }
       loading.value.cycle = false
     })
@@ -75,9 +81,77 @@ export const useInventoryStore = defineStore('inventory', () => {
       }))
       loading.value.products = false
     })
+
+    // 3. Listen to Batches
+    const batchesQ = query(
+      collection(db, 'inv_batches'),
+      where('propertyId', '==', authStore.currentPropertyId)
+    )
+
+    unsubBatches = onSnapshot(batchesQ, (snapshot) => {
+      const docs = snapshot.docs.map(doc => {
+        const data = doc.data()
+        return {
+          id: doc.id,
+          ...data,
+          dateReceived: data.dateReceived?.toDate ? data.dateReceived.toDate() : (data.dateReceived ? new Date(data.dateReceived) : null),
+          expiryDate: data.expiryDate?.toDate ? data.expiryDate.toDate() : (data.expiryDate ? new Date(data.expiryDate) : null)
+        }
+      })
+      batches.value = docs.sort((a, b) => (b.dateReceived || 0) - (a.dateReceived || 0))
+      loading.value.batches = false
+    }, (error) => {
+      console.error("Error loading batches:", error)
+      loading.value.batches = false
+    })
+
+    // 4. Listen to Sales
+    const salesQ = query(
+      collection(db, 'inv_sales'),
+      where('propertyId', '==', authStore.currentPropertyId)
+    )
+
+    unsubSales = onSnapshot(salesQ, (snapshot) => {
+      const docs = snapshot.docs.map(doc => {
+        const data = doc.data()
+        return {
+          id: doc.id,
+          ...data,
+          date: data.date?.toDate ? data.date.toDate() : (data.date ? new Date(data.date) : null)
+        }
+      })
+      sales.value = docs.sort((a, b) => (b.date || 0) - (a.date || 0))
+      loading.value.sales = false
+    }, (error) => {
+      console.error("Error loading sales:", error)
+      loading.value.sales = false
+    })
+
+    // 5. Listen to Movements
+    const movementsQ = query(
+      collection(db, 'inv_movements'),
+      where('propertyId', '==', authStore.currentPropertyId)
+    )
+
+    unsubMovements = onSnapshot(movementsQ, (snapshot) => {
+      const docs = snapshot.docs.map(doc => {
+        const data = doc.data()
+        return {
+          id: doc.id,
+          ...data,
+          date: data.date?.toDate ? data.date.toDate() : (data.date ? new Date(data.date) : null)
+        }
+      })
+      movements.value = docs.sort((a, b) => (b.date || 0) - (a.date || 0))
+      loading.value.movements = false
+    }, (error) => {
+      console.error("Error loading movements:", error)
+      loading.value.movements = false
+    })
   }
 
   const openNewCycle = async () => {
+    console.trace('Mystery call to inventoryStore.openNewCycle detected!')
     if (!authStore.currentPropertyId) return
     
     // Safety check to prevent duplicates
@@ -110,6 +184,9 @@ export const useInventoryStore = defineStore('inventory', () => {
   return {
     activeCycle,
     products,
+    batches,
+    sales,
+    movements,
     loading,
     init,
     openNewCycle

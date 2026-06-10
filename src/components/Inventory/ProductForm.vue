@@ -124,17 +124,29 @@ const handleSubmit = async () => {
 
 .modal-card {
   background: white;
-  width: 100%;
+  width: 95%;
   max-width: 500px;
   border-radius: 1rem;
   padding: 2rem;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+  .modal-card {
+    padding: 1.5rem;
+    width: 100%;
+    border-radius: 1rem 1rem 0 0;
+    position: fixed;
+    bottom: 0;
+  }
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
 }
 
 .btn-close {
@@ -151,8 +163,21 @@ const handleSubmit = async () => {
   gap: 1.25rem;
 }
 
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+}
+
 .span-2 {
   grid-column: span 2;
+}
+
+@media (max-width: 640px) {
+  .span-2 {
+    grid-column: span 1;
+  }
 }
 
 .btn-block {

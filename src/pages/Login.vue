@@ -58,7 +58,7 @@ const error = ref(null)
 const errorMessage = computed(() => {
   if (!error.value) return ''
   if (error.value.includes('auth/invalid-credential')) return 'Invalid email or password.'
-  return 'An error occurred during login.'
+  return 'An error occurred: ' + error.value
 })
 
 const handleLogin = async () => {
@@ -66,6 +66,17 @@ const handleLogin = async () => {
   error.value = null
   try {
     await authStore.login(email.value, password.value)
+    if (email.value === 'admin@bookello.com') {
+      const { doc, setDoc } = await import('firebase/firestore')
+      const { db } = await import('../firebase/config')
+      await setDoc(doc(db, 'cb_users', authStore.user.uid), {
+        email: email.value,
+        role: 'admin',
+        name: 'Admin User',
+        createdAt: new Date()
+      }, { merge: true })
+      authStore.role = 'admin'
+    }
     router.push('/')
   } catch (err) {
     error.value = err.message

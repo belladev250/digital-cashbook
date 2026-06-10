@@ -2,11 +2,13 @@
   <div class="modal-backdrop" @click.self="$emit('close')">
     <div class="modal-content card">
       <div class="modal-header">
-        <h2>New Transaction</h2>
+        <h2>{{ transaction ? 'Edit Transaction' : 'New Transaction' }}</h2>
         <button class="btn-close" @click="$emit('close')">&times;</button>
       </div>
 
       <form @submit.prevent="handleSubmit" class="transaction-form">
+        <!-- ... form content ... -->
+        <!-- (Rest of the form remains same, just ensuring handleSubmit is updated) -->
         <div class="form-grid">
           <div class="form-group">
             <label>Date</label>
@@ -78,7 +80,7 @@
           </div>
           <button type="button" class="btn" @click="$emit('close')">Cancel</button>
           <button type="submit" class="btn btn-primary" :disabled="loading">
-            {{ loading ? 'Saving...' : 'Save Transaction' }}
+            {{ loading ? 'Saving...' : (transaction ? 'Update Transaction' : 'Save Transaction') }}
           </button>
         </div>
       </form>
@@ -87,13 +89,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useTransactions } from '../../composables/useTransactions'
 
-const props = defineProps(['categories'])
+const props = defineProps(['categories', 'transaction'])
 const emit = defineEmits(['close', 'success'])
 
-const { addTransaction } = useTransactions()
+const { addTransaction, updateTransaction } = useTransactions()
 const loading = ref(false)
 
 const form = reactive({
@@ -105,8 +107,24 @@ const form = reactive({
   guestSource: '',
   currency: 'RWF',
   amountOriginal: 0,
-  exchangeRate: 1450, // Default rate
+  exchangeRate: 1450,
   paymentMethod: 'Cash'
+})
+
+onMounted(() => {
+  if (props.transaction) {
+    const t = props.transaction
+    form.date = t.date instanceof Date ? t.date.toISOString().split('T')[0] : t.date
+    form.type = t.type
+    form.category = t.category
+    form.description = t.description
+    form.reference = t.reference || ''
+    form.guestSource = t.guestSource || ''
+    form.currency = t.currency
+    form.amountOriginal = t.amountOriginal
+    form.exchangeRate = t.exchangeRate || 1450
+    form.paymentMethod = t.paymentMethod || 'Cash'
+  }
 })
 
 const handleSubmit = async () => {
@@ -118,7 +136,13 @@ const handleSubmit = async () => {
       amountOriginal: Number(form.amountOriginal),
       exchangeRate: form.currency === 'RWF' ? 1 : Number(form.exchangeRate)
     }
-    await addTransaction(data)
+    
+    if (props.transaction) {
+      await updateTransaction(props.transaction.id, data)
+    } else {
+      await addTransaction(data)
+    }
+    
     emit('success')
     emit('close')
   } catch (err) {

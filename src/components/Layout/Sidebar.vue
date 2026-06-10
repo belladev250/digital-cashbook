@@ -1,98 +1,115 @@
 <template>
-  <aside class="sidebar">
-    <div class="logo-container">
-      <div class="logo-icon">
-        <LayoutDashboard :size="24" />
-      </div>
-      <div class="logo-text">
-        <span class="brand">Bookello</span>
-        <span class="app-name">{{ authStore.currentProperty?.name || 'CORE' }}</span>
-      </div>
-    </div>
+  <div>
+    <!-- Mobile Overlay -->
+    <div 
+      class="overlay" 
+      :class="{ 'visible': uiStore.isSidebarOpen }" 
+      @click="uiStore.closeSidebar()"
+    ></div>
 
-    <nav class="nav-menu">
-      <router-link to="/" class="nav-link" active-class="active">
-        <LayoutDashboard :size="20" />
-        <span>Dashboard</span>
-      </router-link>
-      
-      <router-link to="/cashbook" class="nav-link" active-class="active">
-        <BookOpen :size="20" />
-        <span>Cashbook</span>
-      </router-link>
-      
-      <router-link to="/cash-handling" class="nav-link" active-class="active">
-        <Banknote :size="20" />
-        <span>Cash Handling</span>
-      </router-link>
-      
-      <router-link to="/payroll" class="nav-link" active-class="active">
-        <Users :size="20" />
-        <span>Payroll</span>
-      </router-link>
-      
-      <router-link to="/reports" class="nav-link" active-class="active">
-        <PieChart :size="20" />
-        <span>Reports</span>
-      </router-link>
-
-      <div class="nav-divider">Inventory & Sales</div>
-
-      <router-link to="/inventory" class="nav-link" active-class="active">
-        <Package :size="20" />
-        <span>Inventory</span>
-      </router-link>
-
-      <router-link to="/daily-sales" class="nav-link" active-class="active">
-        <ShoppingCart :size="20" />
-        <span>Daily Sales</span>
-      </router-link>
-
-      <router-link to="/inventory-audit" class="nav-link" active-class="active">
-        <ClipboardCheck :size="20" />
-        <span>Audit</span>
-      </router-link>
-      
-      <!-- Admin Only Links -->
-      <template v-if="authStore.isAdmin">
-        <div class="nav-divider">Admin</div>
-        
-        <router-link to="/properties" class="nav-link" active-class="active" v-if="authStore.isAdmin">
-          <Hotel :size="20" />
-          <span>Properties</span>
-        </router-link>
-
-        <router-link to="/users" class="nav-link" active-class="active" v-if="authStore.isAdmin">
-          <Users :size="20" />
-          <span>Users</span>
-        </router-link>
-        
-        <router-link to="/settings" class="nav-link" active-class="active" v-if="authStore.isAdmin">
-          <Settings :size="20" />
-          <span>Settings</span>
-        </router-link>
-      </template>
-
-      <div class="mt-auto pt-6">
-        <button @click="authStore.logout()" class="btn btn-ghost text-error w-full text-left flex items-center gap-3 px-4 py-3">
-          <LogOut :size="20" />
-          <span>Sign Out</span>
+    <aside class="sidebar" :class="{ 'mobile-open': uiStore.isSidebarOpen }">
+      <div class="logo-container">
+        <div class="logo-icon">
+          <LayoutDashboard :size="24" />
+        </div>
+        <div class="logo-text">
+          <span class="brand">Bookello</span>
+          <span class="app-name">{{ authStore.currentProperty?.name || 'CORE' }}</span>
+        </div>
+        <button @click="uiStore.closeSidebar()" class="mobile-close-btn">
+          <X :size="24" />
         </button>
       </div>
-    </nav>
 
-    <div class="sidebar-footer">
-      <div class="user-info">
-        <div class="user-avatar">
-          <User :size="16" />
+      <nav class="nav-menu">
+        <router-link to="/" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
+          <LayoutDashboard :size="20" />
+          <span>Dashboard</span>
+        </router-link>
+        
+        <router-link to="/cashbook" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
+          <BookOpen :size="20" />
+          <span>Cashbook</span>
+        </router-link>
+        
+        <router-link to="/cash-handling" class="nav-link" active-class="active" v-if="authStore.isManager" @click="handleNavClick">
+          <Banknote :size="20" />
+          <span>Cash Handling</span>
+        </router-link>
+        
+        <router-link to="/payroll" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
+          <Users :size="20" />
+          <span>Payroll</span>
+        </router-link>
+        
+        <router-link to="/reports" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
+          <PieChart :size="20" />
+          <span>Reports</span>
+        </router-link>
+
+        <div class="nav-divider">Inventory & Sales</div>
+
+        <router-link to="/inventory" class="nav-link" active-class="active" @click="handleNavClick">
+          <Package :size="20" />
+          <span>Inventory</span>
+        </router-link>
+
+        <router-link to="/daily-sales" class="nav-link" active-class="active" @click="handleNavClick">
+          <ShoppingCart :size="20" />
+          <span>Daily Sales</span>
+        </router-link>
+
+        <router-link to="/inventory-audit" class="nav-link" active-class="active" @click="handleNavClick">
+          <ClipboardCheck :size="20" />
+          <span>Audit</span>
+        </router-link>
+
+        <router-link to="/payables" class="nav-link" active-class="active" @click="handleNavClick">
+          <Banknote :size="20" />
+          <span>Payables</span>
+        </router-link>
+        
+        <!-- Admin Only Links -->
+        <template v-if="authStore.isAdmin">
+          <div class="nav-divider">Admin</div>
+          
+          <router-link to="/properties" class="nav-link" active-class="active" v-if="authStore.isAdmin" @click="handleNavClick">
+            <Hotel :size="20" />
+            <span>Properties</span>
+          </router-link>
+
+          <router-link to="/users" class="nav-link" active-class="active" v-if="authStore.isAdmin" @click="handleNavClick">
+            <Users :size="20" />
+            <span>Users</span>
+          </router-link>
+          
+          <router-link to="/settings" class="nav-link" active-class="active" v-if="authStore.isAdmin" @click="handleNavClick">
+            <Settings :size="20" />
+            <span>Settings</span>
+          </router-link>
+        </template>
+
+        <div class="mt-auto pt-6">
+          <button @click="authStore.logout()" class="btn btn-ghost text-error w-full text-left flex items-center gap-3 px-4 py-3">
+            <LogOut :size="20" />
+            <span>Sign Out</span>
+          </button>
         </div>
-        <div class="user-details">
-          <p class="user-name">{{ authStore.user?.email.split('@')[0] }}</p>
-          <p class="user-role uppercase">{{ authStore.role }}</p>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-info">
+          <div class="user-avatar">
+            <User :size="16" />
+          </div>
+          <div class="user-details">
+            <p class="user-name">{{ authStore.user?.email.split('@')[0] }}</p>
+            <p class="user-role uppercase">{{ authStore.role }}</p>
+          </div>
         </div>
       </div>
-    </div>
-  </aside>
+    </aside>
+  </div>
 </template>
 
 <script setup>
@@ -108,10 +125,20 @@ import {
   Package,
   ShoppingCart,
   ClipboardCheck,
-  Hotel
+  Hotel,
+  X
 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
+import { useUIStore } from '../../stores/ui'
+
 const authStore = useAuthStore()
+const uiStore = useUIStore()
+
+const handleNavClick = () => {
+  if (window.innerWidth <= 1024) {
+    uiStore.closeSidebar()
+  }
+}
 </script>
 
 <style scoped>
@@ -121,6 +148,24 @@ const authStore = useAuthStore()
   gap: 0.75rem;
   margin-bottom: 2.5rem;
   padding: 0.5rem;
+}
+
+.mobile-close-btn {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-left: auto;
+  padding: 0.5rem;
+}
+
+@media (max-width: 1024px) {
+  .mobile-close-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 .logo-icon {
@@ -158,6 +203,17 @@ const authStore = useAuthStore()
   flex-direction: column;
   gap: 0.5rem;
   flex: 1;
+}
+
+.nav-divider {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  padding-left: 1rem;
 }
 
 .sidebar-footer {

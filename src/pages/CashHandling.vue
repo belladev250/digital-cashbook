@@ -13,9 +13,13 @@
 
     <!-- Stats Summary -->
     <div class="stats-grid mb-6">
-      <div class="card stat-card">
-        <span class="stat-label">Current Workspace Balance</span>
-        <strong class="stat-value">{{ currentBalance.toLocaleString() }} RWF</strong>
+      <div class="card stat-card rwf">
+        <span class="stat-label">Current RWF Balance</span>
+        <strong class="stat-value">{{ currentRWFBalance.toLocaleString() }} RWF</strong>
+      </div>
+      <div class="card stat-card usd">
+        <span class="stat-label">Current USD Balance</span>
+        <strong class="stat-value">{{ currentUSDBalance.toLocaleString() }} USD</strong>
       </div>
     </div>
 
@@ -36,6 +40,7 @@
 
       <div class="table-container">
         <table>
+          <!-- ... thead ... -->
           <thead>
             <tr>
               <th>Date</th>
@@ -47,10 +52,11 @@
               <th>Category</th>
               <th class="text-right">Signed Amt</th>
               <th class="text-right">Running Bal</th>
+              <th v-if="authStore.isAdmin" class="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="tx in filteredTransactions" :key="tx.id">
+            <tr v-for="tx in paginatedTransactions" :key="tx.id">
               <td>{{ formatDate(tx.date) }}</td>
               <td>{{ tx.accountant }}</td>
               <td>{{ tx.currency }}</td>
@@ -62,17 +68,36 @@
                 {{ tx.signedAmount.toLocaleString() }}
               </td>
               <td class="text-right font-mono font-bold">{{ tx.runningBalance.toLocaleString() }}</td>
+              <td v-if="authStore.isAdmin" class="text-right">
+                <div class="flex justify-end gap-2">
+                  <button class="btn btn-icon btn-ghost" title="Edit" @click="handleEdit(tx)">
+                    <Edit2 :size="14" />
+                  </button>
+                  <button class="btn btn-icon btn-ghost text-error" title="Delete" @click="handleDelete(tx.id)">
+                    <Trash2 :size="14" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="paginatedTransactions.length === 0">
+              <td colspan="10" class="empty-state text-center py-8 text-muted italic">No cash entries found.</td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      <PaginationControls 
+        v-model:currentPage="currentPage"
+        :totalItems="filteredTransactions.length"
+        :itemsPerPage="itemsPerPage"
+      />
     </div>
 
-    <!-- Add Entry Modal -->
-    <div v-if="showAddModal" class="modal-overlay" @click.self="showAddModal = false">
+    <!-- Add/Edit Entry Modal -->
+    <div v-if="showAddModal" class="modal-overlay" @click.self="closeModal">
       <div class="modal-card">
-        <h3>New Cash Entry - {{ authStore.currentProperty?.name }}</h3>
-        <form @submit.prevent="handleAdd">
+        <h3>{{ editingEntry ? 'Edit Cash Entry' : 'New Cash Entry' }} - {{ authStore.currentProperty?.name }}</h3>
+        <form @submit.prevent="handleSubmit">
           <div class="form-grid">
             <div class="form-group">
               <label>Date</label>
@@ -109,9 +134,9 @@
             </div>
           </div>
           <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" @click="showAddModal = false">Cancel</button>
+            <button type="button" class="btn btn-ghost" @click="closeModal">Cancel</button>
             <button type="submit" class="btn btn-primary" :disabled="submitting">
-              {{ submitting ? 'Adding...' : 'Add Entry' }}
+              {{ submitting ? 'Saving...' : (editingEntry ? 'Update Entry' : 'Add Entry') }}
             </button>
           </div>
         </form>
@@ -122,18 +147,24 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { Plus, Search, Filter } from 'lucide-vue-next'
+import { Plus, Search, Filter, Edit2, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
 import { useCashHandling } from '../composables/useCashHandling'
+import PaginationControls from '../components/PaginationControls.vue'
 import { format } from 'date-fns'
 
 const authStore = useAuthStore()
-const { transactions, loading, fetchTransactions, addTransaction } = useCashHandling()
+const { transactions, loading, fetchTransactions, addTransaction, updateTransaction, deleteTransaction } = useCashHandling()
 
 const showAddModal = ref(false)
 const submitting = ref(false)
 const searchQuery = ref('')
 const filterCategory = ref('')
+const editingEntry = ref(null)
+
+// Pagination
+const currentPage = ref(1)
+const itemsPerPage = ref(15)
 
 const categories = ['Cash in', 'Cash out', 'Room', 'Breakfast', 'Charges', 'Salary', 'Petty Cash']
 
@@ -159,9 +190,12 @@ watch(() => authStore.currentPropertyId, () => {
   unsubscribe = fetchTransactions()
 })
 
-const currentBalance = computed(() => {
-  // Since transactions are reversed (newest first), the first one has the final running balance
-  return transactions.value.length > 0 ? transactions.value[0].runningBalance : 0
+const currentRWFBalance = computed(() => {
+  return transactions.value.length > 0 ? transactions.value[0].runningRWF : 0
+})
+
+const currentUSDBalance = computed(() => {
+  return transactions.value.length > 0 ? transactions.value[0].runningUSD : 0
 })
 
 const filteredTransactions = computed(() => {
@@ -173,25 +207,73 @@ const filteredTransactions = computed(() => {
   })
 })
 
-const handleAdd = async () => {
+const paginatedTransactions = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage.value
+  const end = start + itemsPerPage.value
+  return filteredTransactions.value.slice(start, end)
+})
+
+watch([searchQuery, filterCategory], () => {
+  currentPage.value = 1
+})
+
+const handleEdit = (tx) => {
+  editingEntry.value = tx.id
+  form.date = format(new Date(tx.date), 'yyyy-MM-dd')
+  form.accountant = tx.accountant
+  form.currency = tx.currency
+  form.cashIn = tx.cashIn
+  form.cashOut = tx.cashOut
+  form.description = tx.description
+  form.category = tx.category
+  showAddModal.value = true
+}
+
+const handleDelete = async (id) => {
+  if (confirm('Are you sure you want to delete this cash entry?')) {
+    try {
+      await deleteTransaction(id)
+    } catch (err) {
+      console.error(err)
+      alert('Error deleting entry')
+    }
+  }
+}
+
+const handleSubmit = async () => {
   submitting.value = true
   try {
-    await addTransaction({
+    const data = {
       ...form,
       date: new Date(form.date).getTime(),
       propertyName: authStore.currentProperty?.name || 'Unknown'
-    })
-    showAddModal.value = false
-    // Reset form
-    form.cashIn = 0
-    form.cashOut = 0
-    form.description = ''
+    }
+
+    if (editingEntry.value) {
+      await updateTransaction(editingEntry.value, data)
+    } else {
+      await addTransaction(data)
+    }
+    
+    closeModal()
   } catch (err) {
     console.error(err)
-    alert('Error adding entry')
+    alert('Error saving entry')
   } finally {
     submitting.value = false
   }
+}
+
+const closeModal = () => {
+  showAddModal.value = false
+  editingEntry.value = null
+  // Reset form to defaults
+  form.date = format(new Date(), 'yyyy-MM-dd')
+  form.accountant = authStore.user?.email.split('@')[0] || ''
+  form.cashIn = 0
+  form.cashOut = 0
+  form.description = ''
+  form.category = 'Cash in'
 }
 
 const formatDate = (ts) => format(new Date(ts), 'MMM dd, yyyy')
@@ -201,8 +283,10 @@ const formatDate = (ts) => format(new Date(ts), 'MMM dd, yyyy')
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
 .stat-card { padding: 1.25rem; border-left: 4px solid var(--primary); }
+.stat-card.rwf { border-left-color: #10b981; }
+.stat-card.usd { border-left-color: #f59e0b; }
 .stat-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.25rem; }
-.stat-value { font-size: 1.25rem; color: var(--text-dark); }
+.stat-value { font-size: 1.25rem; font-weight: 700; color: var(--text-dark); }
 
 .table-header { padding: 1rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 1rem; }
 .search-box { position: relative; flex: 1; max-width: 400px; }

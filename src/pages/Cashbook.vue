@@ -11,27 +11,42 @@
       </button>
     </header>
 
+    <div class="tabs-container">
+      <div class="currency-tabs">
+        <button 
+          class="tab-btn" 
+          :class="{ active: currencyTab === 'RWF' }" 
+          @click="currencyTab = 'RWF'"
+        >RWF View</button>
+        <button 
+          class="tab-btn" 
+          :class="{ active: currencyTab === 'USD' }" 
+          @click="currencyTab = 'USD'"
+        >USD View</button>
+      </div>
+    </div>
+
     <div class="grid grid-cols-3 stats-grid">
       <div class="card stat-card">
         <div class="stat-icon income"><ArrowUpRight :size="20" /></div>
         <div class="stat-data">
-          <p class="stat-label">Total In (RWF)</p>
-          <h3>{{ stats.totalIn.toLocaleString() }}</h3>
+          <p class="stat-label">Total In ({{ currencyTab }})</p>
+          <h3>{{ activeStats.totalIn.toLocaleString() }}</h3>
         </div>
       </div>
       <div class="card stat-card">
         <div class="stat-icon expense"><ArrowDownLeft :size="20" /></div>
         <div class="stat-data">
-          <p class="stat-label">Total Out (RWF)</p>
-          <h3>{{ stats.totalOut.toLocaleString() }}</h3>
+          <p class="stat-label">Total Out ({{ currencyTab }})</p>
+          <h3>{{ activeStats.totalOut.toLocaleString() }}</h3>
         </div>
       </div>
       <div class="card stat-card">
         <div class="stat-icon balance"><Wallet :size="20" /></div>
         <div class="stat-data">
           <p class="stat-label">Running Balance</p>
-          <h3 :class="{ 'text-danger': stats.balance < 0 }">
-            {{ stats.balance.toLocaleString() }} RWF
+          <h3 :class="{ 'text-danger': activeStats.balance < 0 }">
+            {{ activeStats.balance.toLocaleString() }} {{ currencyTab }}
           </h3>
         </div>
       </div>
@@ -53,6 +68,7 @@
       </div>
 
       <table class="data-table">
+        <!-- ... thead ... -->
         <thead>
           <tr>
             <th>Date</th>
@@ -63,10 +79,11 @@
             <th>Rate</th>
             <th>Amount (RWF)</th>
             <th>Balance</th>
+            <th v-if="authStore.isAdmin" class="text-right">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(t, index) in filteredTransactions" :key="t.id">
+          <tr v-for="(t, index) in paginatedTransactions" :key="t.id">
             <td class="date-cell">{{ formatDate(t.date) }}</td>
             <td>
               <div class="description-cell">
@@ -84,18 +101,35 @@
             <td>{{ t.currency === 'USD' ? t.exchangeRate : '-' }}</td>
             <td class="amount-rwf">{{ t.amountRWF.toLocaleString() }}</td>
             <td class="balance-cell">{{ calculateRowBalance(index).toLocaleString() }}</td>
+            <td v-if="authStore.isAdmin" class="text-right">
+              <div class="action-buttons justify-end">
+                <button class="btn btn-sm btn-ghost" title="Edit" @click="handleEdit(t)">
+                  <Edit2 :size="16" />
+                </button>
+                <button class="btn btn-sm btn-ghost text-danger" title="Delete" @click="handleDelete(t.id)">
+                  <Trash2 :size="16" />
+                </button>
+              </div>
+            </td>
           </tr>
-          <tr v-if="filteredTransactions.length === 0">
-            <td colspan="8" class="empty-state">No transactions found.</td>
+          <tr v-if="paginatedTransactions.length === 0">
+            <td colspan="9" class="empty-state">No transactions found.</td>
           </tr>
         </tbody>
       </table>
+
+      <PaginationControls 
+        v-model:currentPage="currentPage"
+        :totalItems="filteredTransactions.length"
+        :itemsPerPage="itemsPerPage"
+      />
     </div>
 
     <TransactionForm 
       v-if="showForm" 
       :categories="categories"
-      @close="showForm = false" 
+      :transaction="selectedTransaction"
+      @close="closeForm" 
       @success="handleSuccess"
     />
   </div>
@@ -103,21 +137,32 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { Plus, Search, ArrowUpRight, ArrowDownLeft, Wallet } from 'lucide-vue-next'
+import { Plus, Search, ArrowUpRight, ArrowDownLeft, Wallet, Edit2, Trash2 } from 'lucide-vue-next'
 import { useTransactions } from '../composables/useTransactions'
 import { useAuthStore } from '../stores/auth'
 import TransactionForm from '../components/Cashbook/TransactionForm.vue'
+import PaginationControls from '../components/PaginationControls.vue'
 import { format } from 'date-fns'
 import { db } from '../firebase/config'
 import { doc, getDoc } from 'firebase/firestore'
 
-const { transactions, stats, fetchTransactions } = useTransactions()
+const { transactions, stats, fetchTransactions, deleteTransaction } = useTransactions()
 const authStore = useAuthStore()
 
 const showForm = ref(false)
+const selectedTransaction = ref(null)
 const search = ref('')
 const filterType = ref('')
 const categories = ref([])
+const currencyTab = ref('RWF')
+
+// Pagination
+const currentPage = ref(1)
+const itemsPerPage = ref(15)
+
+const activeStats = computed(() => {
+  return stats.value[currencyTab.value] || { totalIn: 0, totalOut: 0, balance: 0 }
+})
 
 const loadCategories = async () => {
   if (!authStore.currentPropertyId) return
@@ -126,7 +171,6 @@ const loadCategories = async () => {
     if (docSnap.exists() && docSnap.data().categories) {
       categories.value = docSnap.data().categories
     } else {
-      // Fallback defaults
       categories.value = ['Accommodation', 'Food & Beverage', 'Transport', 'Salaries', 'Utilities', 'Other']
     }
   } catch (err) {
@@ -163,15 +207,48 @@ const filteredTransactions = computed(() => {
   })
 })
 
+const paginatedTransactions = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage.value
+  const end = start + itemsPerPage.value
+  return filteredTransactions.value.slice(start, end)
+})
+
+// Reset to first page when search/filter changes
+watch([search, filterType], () => {
+  currentPage.value = 1
+})
+
 // Reverse calculation for running balance in the table
-const calculateRowBalance = (index) => {
+const calculateRowBalance = (indexOnPage) => {
+  // Find the real index in filteredTransactions
+  const realIndex = ((currentPage.value - 1) * itemsPerPage.value) + indexOnPage
   let balance = 0
-  // Note: filteredTransactions is desc by date, so we sum from the end up to this index
-  for (let i = filteredTransactions.value.length - 1; i >= index; i--) {
+  for (let i = filteredTransactions.value.length - 1; i >= realIndex; i--) {
     const t = filteredTransactions.value[i]
     balance += (t.inRWF - t.outRWF)
   }
   return balance
+}
+
+const handleEdit = (transaction) => {
+  selectedTransaction.value = transaction
+  showForm.value = true
+}
+
+const handleDelete = async (id) => {
+  if (confirm('Are you sure you want to delete this transaction? This action cannot be undone.')) {
+    try {
+      await deleteTransaction(id)
+    } catch (err) {
+      console.error(err)
+      alert('Error deleting transaction')
+    }
+  }
+}
+
+const closeForm = () => {
+  showForm.value = false
+  selectedTransaction.value = null
 }
 
 const handleSuccess = () => {
@@ -189,6 +266,37 @@ const handleSuccess = () => {
 
 .stats-grid {
   margin-bottom: 2rem;
+}
+
+.tabs-container {
+  margin-bottom: 1rem;
+}
+
+.currency-tabs {
+  display: flex;
+  gap: 0.5rem;
+  background: #f1f5f9;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  width: fit-content;
+}
+
+.tab-btn {
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.625rem;
+  border: none;
+  background: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tab-btn.active {
+  background: white;
+  color: var(--primary);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
 }
 
 .stat-card {

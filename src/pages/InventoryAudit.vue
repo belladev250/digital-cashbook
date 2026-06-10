@@ -10,12 +10,12 @@
           <span class="badge badge-success">Cycle Open</span>
           <span class="text-xs text-muted ml-2">Started: {{ formatDate(activeCycle.startDate) }}</span>
         </div>
-        <button class="btn btn-danger ml-4" @click="handleCloseCycle" :disabled="cycleLoading">
+        <button key="close-btn" class="btn btn-danger ml-4" @click="handleCloseCycle" :disabled="cycleLoading">
           {{ cycleLoading ? 'Closing...' : 'Close Cycle & Generate Report' }}
         </button>
       </div>
       <div class="header-actions" v-else>
-        <button class="btn btn-primary" @click="openNewCycle" :disabled="cycleLoading">
+        <button key="open-btn" class="btn btn-primary" @click="openNewCycle" :disabled="cycleLoading">
           Open New Audit Cycle
         </button>
       </div>
@@ -24,10 +24,28 @@
     <div class="audit-layout">
       <!-- New Audit Section -->
       <div class="card audit-form-section">
-        <h3>New Physical Count</h3>
-        <p class="text-muted mb-6">Select a product and enter the actual quantity found on the shelf.</p>
-        
-        <form @submit.prevent="handleAuditSubmit" class="space-y-4">
+        <div class="section-header-tabs">
+          <button 
+            class="tab-link" 
+            :class="{ active: auditMode === 'single' }"
+            @click="auditMode = 'single'"
+          >
+            Single Entry
+          </button>
+          <button 
+            class="tab-link" 
+            :class="{ active: auditMode === 'bulk' }"
+            @click="auditMode = 'bulk'"
+          >
+            Bulk List
+          </button>
+        </div>
+
+        <div v-if="auditMode === 'single'" class="mt-6">
+          <h3>New Physical Count</h3>
+          <p class="text-muted mb-6">Select a product and enter the actual quantity found on the shelf.</p>
+          
+          <form @submit.prevent="handleAuditSubmit" class="space-y-4">
           <div class="form-group">
             <label>Product</label>
             <div class="product-search-container">
@@ -69,15 +87,81 @@
             {{ stockDifference > 0 ? '+' : '' }}{{ stockDifference }} units difference detected.
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block" :disabled="loading || !form.productId">
-            {{ loading ? 'Saving...' : 'Submit Audit Record' }}
+          </form>
+        </div>
+
+        <!-- Bulk Audit Mode -->
+        <div v-else class="mt-6">
+          <div class="bulk-audit-header">
+            <h3>Bulk Stock Audit</h3>
+            <div class="search-input-wrapper sm">
+              <Search :size="14" class="search-icon" />
+              <input type="text" v-model="productSearch" placeholder="Filter products..." class="input input-sm" />
+            </div>
+          </div>
+          
+          <div class="bulk-audit-table-wrapper">
+            <table class="bulk-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>System</th>
+                  <th>Physical</th>
+                  <th>Diff</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in filteredProducts" :key="p.id">
+                  <td>
+                    <div class="p-info">
+                      <span class="p-name">{{ p.name }}</span>
+                      <span class="p-cat">{{ p.category }}</span>
+                    </div>
+                  </td>
+                  <td class="text-muted">{{ p.currentStock }}</td>
+                  <td>
+                    <input 
+                      type="number" 
+                      v-model.number="bulkCounts[p.id]" 
+                      class="input input-sm w-24" 
+                      @focus="$event.target.select()"
+                    />
+                  </td>
+                  <td :class="getDiffClass(p)">
+                    {{ getDiff(p) > 0 ? '+' : '' }}{{ getDiff(p) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="form-group mt-4">
+            <label>General Note (Optional)</label>
+            <textarea v-model="bulkReason" class="input textarea sm" placeholder="Reason for discrepancies..."></textarea>
+          </div>
+
+          <button 
+            @click="handleBulkAuditSubmit" 
+            class="btn btn-primary btn-block mt-4" 
+            :disabled="loading || !hasBulkChanges"
+          >
+            {{ loading ? 'Saving...' : 'Submit All Counts (' + changedItemsCount + ' items)' }}
           </button>
-        </form>
+        </div>
       </div>
 
       <!-- Audit History Section -->
       <div class="card audit-history-section">
-        <h3>Audit History</h3>
+        <div class="flex justify-between items-center mb-4">
+          <h3>Audit History</h3>
+          <button 
+            v-if="pendingAudits.length > 0 && authStore.isManager" 
+            class="btn btn-sm btn-outline-success"
+            @click="handleBulkApprove"
+          >
+            Approve All Pending ({{ pendingAudits.length }})
+          </button>
+        </div>
         <div class="history-list mt-6">
           <div v-for="a in audits" :key="a.id" class="history-item">
             <div class="history-header">
@@ -114,8 +198,18 @@
           <template v-for="c in cycles" :key="c.id">
             <div class="cycle-card" v-if="c && c.status === 'Closed'">
               <div class="cycle-header">
-                <span class="cycle-period">{{ formatDate(c.startDate) }} - {{ formatDate(c.endDate) }}</span>
-                <span class="badge badge-neutral">Closed</span>
+                <div class="flex flex-col">
+                  <span class="cycle-period">{{ formatDate(c.startDate) }} - {{ formatDate(c.endDate) }}</span>
+                  <span class="badge badge-neutral w-fit mt-1">Closed</span>
+                </div>
+                <button 
+                  v-if="authStore.isManager"
+                  class="btn-delete-report" 
+                  title="Delete Report"
+                  @click="deleteCycle(c.id)"
+                >
+                  <Trash2 :size="16" />
+                </button>
               </div>
               <div class="cycle-stats-grid">
                 <div class="cycle-stat">
@@ -153,21 +247,34 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useAudits } from '../composables/useAudits'
 import { useCycles } from '../composables/useCycles'
 import { useInventoryStore } from '../stores/inventory'
-import { Search } from 'lucide-vue-next'
+import { Search, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
 import { format } from 'date-fns'
 
-const { audits, fetchAudits, createAudit, approveAudit } = useAudits()
+const { audits, fetchAudits, createAudit, approveAudit, bulkCreateAudits } = useAudits()
 const inventoryStore = useInventoryStore()
-const { activeCycle, cycles, fetchCycles, closeCycle } = useCycles()
+const { cycles, fetchCycles, closeCycle, deleteCycle } = useCycles()
 const authStore = useAuthStore()
 
 const products = computed(() => inventoryStore.products)
+const activeCycle = computed(() => inventoryStore.activeCycle)
 const cycleLoading = computed(() => inventoryStore.loading.cycle)
 const openNewCycle = inventoryStore.openNewCycle
 
+const auditMode = ref('single')
 const loading = ref(false)
 const productSearch = ref('')
+const bulkCounts = reactive({})
+const bulkReason = ref('')
+
+// Initialize bulk counts when products load
+watch(products, (newProducts) => {
+  newProducts.forEach(p => {
+    if (bulkCounts[p.id] === undefined) {
+      bulkCounts[p.id] = p.currentStock
+    }
+  })
+}, { immediate: true })
 const form = reactive({
   productId: '',
   productName: '',
@@ -201,13 +308,9 @@ const stockDifference = computed(() => {
   return form.physicalStock - selectedProduct.value.currentStock
 })
 
-const handleProductSelect = () => {
-  if (selectedProduct.value) {
-    form.productName = selectedProduct.value.name
-    form.systemStock = selectedProduct.value.currentStock
-    form.physicalStock = selectedProduct.value.currentStock
-  }
-}
+const pendingAudits = computed(() => {
+  return audits.value.filter(a => a.status === 'Pending')
+})
 
 const handleAuditSubmit = async () => {
   loading.value = true
@@ -228,6 +331,54 @@ const handleAuditSubmit = async () => {
   }
 }
 
+const getDiff = (p) => {
+  return (bulkCounts[p.id] || 0) - p.currentStock
+}
+
+const getDiffClass = (p) => {
+  const diff = getDiff(p)
+  if (diff > 0) return 'text-success'
+  if (diff < 0) return 'text-danger'
+  return 'text-muted'
+}
+
+const changedItemsCount = computed(() => {
+  return products.value.filter(p => bulkCounts[p.id] !== p.currentStock).length
+})
+
+const hasBulkChanges = computed(() => changedItemsCount.value > 0)
+
+const handleBulkAuditSubmit = async () => {
+  const itemsToAudit = products.value
+    .filter(p => bulkCounts[p.id] !== p.currentStock)
+    .map(p => ({
+      productId: p.id,
+      productName: p.name,
+      systemStock: p.currentStock,
+      physicalStock: bulkCounts[p.id],
+      reason: bulkReason.value || 'Bulk Audit Adjustment',
+      staffName: authStore.user?.email?.split('@')[0] || 'Admin'
+    }))
+
+  if (itemsToAudit.length === 0) return
+
+  loading.value = true
+  try {
+    await bulkCreateAudits(itemsToAudit)
+    alert(`Submitted ${itemsToAudit.length} audit records for approval.`)
+    // Update local state to match what was submitted (to clear highlight)
+    itemsToAudit.forEach(item => {
+      // Find product and update system stock locally for UI feel
+    })
+    bulkReason.value = ''
+  } catch (err) {
+    console.error(err)
+    alert('Error submitting bulk audit')
+  } finally {
+    loading.value = false
+  }
+}
+
 const handleApprove = async (id) => {
   if (!confirm('This will update the system stock to match the physical count. Continue?')) return
   try {
@@ -239,11 +390,27 @@ const handleApprove = async (id) => {
   }
 }
 
+const handleBulkApprove = async () => {
+  if (!confirm(`Are you sure you want to approve ALL ${pendingAudits.value.length} pending audit records? This will update stock for all these products.`)) return
+  
+  loading.value = true
+  try {
+    // Process approvals sequentially or in parallel? Parallel is fine for approveAudit
+    await Promise.all(pendingAudits.value.map(a => approveAudit(a.id)))
+    alert('All pending audits have been approved and stock updated.')
+  } catch (err) {
+    console.error(err)
+    alert('Error during bulk approval. Some records may not have been updated.')
+  } finally {
+    loading.value = false
+  }
+}
+
 const handleCloseCycle = async () => {
   if (!confirm('Closing the cycle will lock all current sales and reset the tracking period. Are you sure?')) return
   try {
     await closeCycle(activeCycle.value.id)
-    alert('Cycle closed and new cycle started.')
+    alert('Cycle closed successfully.')
   } catch (err) {
     console.error(err)
     alert(err.message || 'Error closing cycle')
@@ -292,12 +459,23 @@ const formatDate = (date) => {
 .span-2 { grid-column: span 2; }
 
 .cycle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem; }
-.cycle-card { border: 1px solid var(--border); padding: 1.25rem; border-radius: 1rem; background: #fcfcfc; }
-.cycle-header { display: flex; justify-content: space-between; margin-bottom: 1rem; }
-.cycle-period { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
-.cycle-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.cycle-stat .label { font-size: 0.65rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.25rem; }
-.cycle-stat .value { font-size: 1rem; font-weight: 700; color: var(--text-main); }
+.section-header-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+.tab-link { padding: 0.75rem 1rem; background: none; border: none; cursor: pointer; color: var(--text-muted); font-weight: 600; border-bottom: 2px solid transparent; transition: all 0.2s; }
+.tab-link.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+.bulk-audit-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+.bulk-audit-table-wrapper { max-height: 400px; overflow-y: auto; border: 1px solid var(--border); border-radius: 0.5rem; }
+.bulk-table { width: 100%; border-collapse: collapse; }
+.bulk-table th { position: sticky; top: 0; background: white; z-index: 5; padding: 0.75rem; text-align: left; border-bottom: 2px solid var(--border); font-size: 0.7rem; text-transform: uppercase; }
+.bulk-table td { padding: 0.75rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+
+.p-info { display: flex; flex-direction: column; }
+.p-name { font-weight: 600; font-size: 0.875rem; }
+.p-cat { font-size: 0.7rem; color: var(--text-muted); }
+
+.input-sm { padding: 0.4rem 0.5rem; font-size: 0.8rem; }
+.textarea.sm { min-height: 60px; }
+.w-24 { width: 6rem; }
 
 .product-search-container {
   display: flex;
@@ -320,5 +498,12 @@ const formatDate = (date) => {
 .search-input-wrapper .search-input {
   padding-left: 2.5rem;
   font-size: 0.875rem;
+}
+.w-fit { width: fit-content; }
+.btn-delete-report { 
+  background: none; border: none; color: #94a3b8; cursor: pointer; padding: 0.5rem; border-radius: 0.5rem; transition: all 0.2s;
+}
+.btn-delete-report:hover { 
+  background: #fee2e2; color: #ef4444; 
 }
 </style>

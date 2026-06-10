@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { db } from '../firebase/config'
 import { useAuthStore } from '../stores/auth'
+import { useInventory } from './useInventory'
 import { 
   collection, 
   query, 
@@ -69,17 +70,29 @@ export function useAudits() {
       updatedAt: serverTimestamp()
     })
 
-    // 2. Record Movement Adjustment
+    // 2. Record Movement & Update active batches
     const diff = auditData.physicalStock - auditData.systemStock
-    const movementRef = doc(collection(db, 'inv_movements'))
-    firestoreBatch.set(movementRef, {
-      propertyId: authStore.currentPropertyId,
-      productId: auditData.productId,
-      type: diff > 0 ? 'ADJUST_UP' : 'ADJUST_DOWN',
-      quantity: Math.abs(diff),
-      reason: `Audit Adjustment: ${auditData.reason || 'No reason provided'}`,
-      date: serverTimestamp()
-    })
+    const reasonText = `Audit Adjustment: ${auditData.reason || 'No reason provided'}`
+    
+    const { deductStockFromBatches, increaseStockInBatches } = useInventory()
+    
+    if (diff > 0) {
+      await increaseStockInBatches(
+        auditData.productId, 
+        diff, 
+        'AUDIT_INCREASE', 
+        reasonText, 
+        firestoreBatch
+      )
+    } else if (diff < 0) {
+      await deductStockFromBatches(
+        auditData.productId, 
+        Math.abs(diff), 
+        'AUDIT_DECREASE', 
+        reasonText, 
+        firestoreBatch
+      )
+    }
 
     // 3. Update Audit Status
     firestoreBatch.update(auditRef, {
@@ -90,11 +103,30 @@ export function useAudits() {
     await firestoreBatch.commit()
   }
 
+  const bulkCreateAudits = async (items) => {
+    if (!authStore.currentPropertyId) throw new Error('No property selected')
+    const batch = writeBatch(db)
+    
+    items.forEach(item => {
+      const auditRef = doc(collection(db, 'inv_audits'))
+      batch.set(auditRef, {
+        ...item,
+        propertyId: authStore.currentPropertyId,
+        status: 'Pending',
+        createdAt: serverTimestamp(),
+        auditDate: serverTimestamp()
+      })
+    })
+    
+    await batch.commit()
+  }
+
   return {
     audits,
     loading,
     fetchAudits,
     createAudit,
-    approveAudit
+    approveAudit,
+    bulkCreateAudits
   }
 }

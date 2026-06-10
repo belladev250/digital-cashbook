@@ -27,12 +27,15 @@ export function usePayroll() {
     loading.value = true
     const q = query(
       collection(db, 'cb_staff'), 
-      where('propertyId', '==', authStore.currentPropertyId),
-      orderBy('name', 'asc')
+      where('propertyId', '==', authStore.currentPropertyId)
     )
     
     return onSnapshot(q, (snapshot) => {
-      staff.value = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      staff.value = docs.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+      loading.value = false
+    }, (error) => {
+      console.error("Error fetching staff:", error)
       loading.value = false
     })
   }
@@ -73,13 +76,24 @@ export function usePayroll() {
     
     const q = query(
       collection(db, 'cb_payroll'), 
-      where('propertyId', '==', authStore.currentPropertyId),
-      orderBy('processedAt', 'desc')
+      where('propertyId', '==', authStore.currentPropertyId)
     )
     
     return onSnapshot(q, (snapshot) => {
-      payrollHistory.value = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      payrollHistory.value = docs.sort((a, b) => {
+        const tA = a.processedAt?.seconds || 0
+        const tB = b.processedAt?.seconds || 0
+        return tB - tA
+      })
+    }, (error) => {
+      console.error("Error fetching payroll history:", error)
     })
+  }
+
+  const deleteStaff = async (staffId) => {
+    const docRef = doc(db, 'cb_staff', staffId)
+    return await deleteDoc(docRef)
   }
 
   return {
@@ -88,6 +102,7 @@ export function usePayroll() {
     loading,
     fetchStaff,
     addStaff,
+    deleteStaff,
     calculatePayroll,
     savePayroll,
     fetchPayrollHistory

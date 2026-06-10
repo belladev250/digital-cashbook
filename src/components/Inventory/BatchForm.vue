@@ -32,6 +32,43 @@
           <input type="number" v-model.number="form.unitSellPrice" required class="input" step="0.01" />
         </div>
 
+        <div class="form-group span-2">
+          <label>Stock Source / Payment Type</label>
+          <select v-model="form.stockSource" required class="input">
+            <option value="PAID_NOW">Paid Now (Real Money Expense)</option>
+            <option value="CREDIT">Credit / Pay Later (Supplier Debt)</option>
+            <option value="OPENING_STOCK">Opening Stock</option>
+            <option value="OWNER_SUPPLIED">Owner Supplied (Contribution)</option>
+            <option value="INTERNAL_TRANSFER">Internal Transfer</option>
+            <option value="BONUS">Free Stock / Bonus</option>
+          </select>
+        </div>
+
+        <!-- Conditional Fields based on Stock Source -->
+        <div class="form-group span-2" v-if="form.stockSource === 'PAID_NOW'">
+          <label>Payment Method</label>
+          <select v-model="form.paymentMethod" required class="input">
+            <option value="Cash">Cash</option>
+            <option value="Bank">Bank Transfer</option>
+            <option value="Mobile Money">Mobile Money</option>
+          </select>
+        </div>
+
+        <div class="form-group" v-if="form.stockSource === 'CREDIT'">
+          <label>Supplier Name</label>
+          <input type="text" v-model="form.supplier" required class="input" placeholder="Enter supplier name" />
+        </div>
+
+        <div class="form-group" v-if="form.stockSource === 'CREDIT'">
+          <label>Payment Due Date</label>
+          <input type="date" v-model="form.dueDate" required class="input" />
+        </div>
+
+        <div class="form-group span-2" v-if="form.stockSource === 'INTERNAL_TRANSFER'">
+          <label>Sending Branch Name</label>
+          <input type="text" v-model="form.sendingBranch" required class="input" placeholder="e.g. Kigali Branch" />
+        </div>
+
         <div class="form-group">
           <label>Date Received</label>
           <input type="date" v-model="form.dateReceived" required class="input" />
@@ -72,11 +109,15 @@ const form = reactive({
   productId: props.product.id,
   quantityReceived: 0,
   batchNumber: '',
-  unitBuyPrice: 0,
-  unitSellPrice: 0,
+  unitBuyPrice: props.product.unitBuyPrice || 0,
+  unitSellPrice: props.product.unitSellPrice || 0,
   dateReceived: format(new Date(), 'yyyy-MM-dd'),
   expiryDate: '',
-  supplier: props.product.supplier || ''
+  supplier: props.product.supplier || 'General Supplier',
+  stockSource: 'PAID_NOW',
+  paymentMethod: 'Cash',
+  dueDate: format(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), 'yyyy-MM-dd'),
+  sendingBranch: ''
 })
 
 const handleSubmit = async () => {
@@ -84,6 +125,7 @@ const handleSubmit = async () => {
   try {
     const data = {
       ...form,
+      productName: props.product.name,
       dateReceived: new Date(form.dateReceived),
       expiryDate: form.expiryDate ? new Date(form.expiryDate) : null
     }
@@ -92,7 +134,7 @@ const handleSubmit = async () => {
     emit('close')
   } catch (err) {
     console.error(err)
-    alert('Error adding batch')
+    alert('Error adding batch: ' + (err.message || err))
   } finally {
     loading.value = false
   }
@@ -115,10 +157,22 @@ const handleSubmit = async () => {
 
 .modal-card {
   background: white;
-  width: 100%;
+  width: 95%;
   max-width: 500px;
   border-radius: 1rem;
   padding: 2rem;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+  .modal-card {
+    padding: 1.5rem;
+    width: 100%;
+    border-radius: 1rem 1rem 0 0;
+    position: fixed;
+    bottom: 0;
+  }
 }
 
 .modal-header {
@@ -142,8 +196,21 @@ const handleSubmit = async () => {
   gap: 1.25rem;
 }
 
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+}
+
 .span-2 {
   grid-column: span 2;
+}
+
+@media (max-width: 640px) {
+  .span-2 {
+    grid-column: span 1;
+  }
 }
 
 .btn-block {

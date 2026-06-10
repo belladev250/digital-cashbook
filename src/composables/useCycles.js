@@ -10,6 +10,7 @@ import {
   onSnapshot, 
   addDoc, 
   updateDoc, 
+  deleteDoc,
   doc, 
   serverTimestamp,
   getDocs,
@@ -28,33 +29,36 @@ export function useCycles() {
     const q = query(
       collection(db, 'inv_cycles'),
       where('propertyId', '==', authStore.currentPropertyId),
-      where('status', '==', 'Open'),
-      orderBy('startDate', 'desc'),
-      limit(1)
+      where('status', '==', 'Open')
     )
 
-    return onSnapshot(q, async (snapshot) => {
-      if (!snapshot.empty) {
-        const data = snapshot.docs[0].data()
-        activeCycle.value = {
-          id: snapshot.docs[0].id,
-          ...data,
-          startDate: data.startDate?.toDate ? data.startDate.toDate() : new Date()
+    return onSnapshot(q, 
+      async (snapshot) => {
+        if (!snapshot.empty) {
+          const docs = snapshot.docs.map(doc => {
+            const data = doc.data()
+            return {
+              id: doc.id,
+              ...data,
+              startDate: data.startDate?.toDate ? data.startDate.toDate() : new Date(data.startDate)
+            }
+          })
+          docs.sort((a, b) => b.startDate - a.startDate)
+          activeCycle.value = docs[0]
+        } else {
+          activeCycle.value = null
         }
-      } else {
-        activeCycle.value = null
-        // Automatically open a new cycle if none exists
-        try {
-          await openNewCycle()
-        } catch (err) {
-          console.error('Failed to auto-open cycle:', err)
-        }
+        loading.value = false
+      },
+      (err) => {
+        console.error("Firestore Cycle Error:", err)
+        loading.value = false
       }
-      loading.value = false
-    })
+    )
   }
 
   const openNewCycle = async () => {
+    console.trace('Mystery call to useCycles.openNewCycle detected!')
     if (!authStore.currentPropertyId) throw new Error('No property selected')
     
     // Check if there's already an open cycle using the reactive state
@@ -79,6 +83,13 @@ export function useCycles() {
   const getCycleReport = async (cycleId) => {
     if (!authStore.currentPropertyId) return null
 
+    // Fetch cycle data to get the exact startDate
+    const cycleRef = doc(db, 'inv_cycles', cycleId)
+    const cycleSnap = await getDoc(cycleRef)
+    if (!cycleSnap.exists()) throw new Error('Cycle not found')
+    const cycleData = cycleSnap.data()
+    const startDate = cycleData.startDate?.toDate ? cycleData.startDate.toDate() : new Date(0)
+
     // 1. Get all sales for this cycle
     const salesQ = query(
       collection(db, 'inv_sales'),
@@ -91,7 +102,7 @@ export function useCycles() {
     const auditsQ = query(
       collection(db, 'inv_audits'),
       where('propertyId', '==', authStore.currentPropertyId),
-      where('createdAt', '>=', activeCycle.value.startDate) // Simple date filter for current cycle audits
+      where('auditDate', '>=', startDate) // Filter audits within this cycle's period
     )
     const auditsSnap = await getDocs(auditsQ)
     const audits = auditsSnap.docs.map(d => d.data())
@@ -123,9 +134,6 @@ export function useCycles() {
       endDate: serverTimestamp(),
       report: reportData
     })
-    
-    // Automatically open a new cycle after closing
-    await openNewCycle()
   }
 
   const cycles = ref([])
@@ -134,21 +142,31 @@ export function useCycles() {
 
     const q = query(
       collection(db, 'inv_cycles'),
-      where('propertyId', '==', authStore.currentPropertyId),
-      orderBy('startDate', 'desc')
+      where('propertyId', '==', authStore.currentPropertyId)
     )
 
     return onSnapshot(q, (snapshot) => {
-      cycles.value = snapshot.docs.map(doc => {
+      const docs = snapshot.docs.map(doc => {
         const data = doc.data()
         return {
           id: doc.id,
           ...data,
-          startDate: data.startDate?.toDate ? data.startDate.toDate() : null,
-          endDate: data.endDate?.toDate ? data.endDate.toDate() : null
+          startDate: data.startDate?.toDate ? data.startDate.toDate() : (data.startDate ? new Date(data.startDate) : null),
+          endDate: data.endDate?.toDate ? data.endDate.toDate() : (data.endDate ? new Date(data.endDate) : null)
         }
       })
+      cycles.value = docs.sort((a, b) => {
+        const tA = a.startDate || 0
+        const tB = b.startDate || 0
+        return tB - tA
+      })
     })
+  }
+
+  const deleteCycle = async (cycleId) => {
+    if (!confirm('Are you sure you want to delete this audit report? This action cannot be undone.')) return
+    const cycleRef = doc(db, 'inv_cycles', cycleId)
+    await deleteDoc(cycleRef)
   }
 
   return {
@@ -158,6 +176,7 @@ export function useCycles() {
     fetchActiveCycle,
     openNewCycle,
     closeCycle,
-    fetchCycles
+    fetchCycles,
+    deleteCycle
   }
 }

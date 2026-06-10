@@ -72,11 +72,12 @@ export const useAuthStore = defineStore('auth', {
     async fetchProperties() {
       try {
         const { collection, getDocs, query, where } = await import('firebase/firestore')
-        let q;
+        let snap = { empty: true, docs: [] };
         
         if (this.role === 'admin') {
           // Admins see all properties
-          q = query(collection(db, 'cb_properties'))
+          const q = query(collection(db, 'cb_properties'))
+          snap = await getDocs(q)
         } else {
           // Others see only properties they are assigned to
           // This assumes a 'users' array in property doc or a mapping collection
@@ -88,15 +89,37 @@ export const useAuthStore = defineStore('auth', {
             this.properties = []
             return
           }
-          q = query(collection(db, 'cb_properties'), where('__name__', 'in', propertyIds))
+          
+          const chunkSize = 30;
+          const propertyPromises = [];
+          for (let i = 0; i < propertyIds.length; i += chunkSize) {
+            const chunk = propertyIds.slice(i, i + chunkSize);
+            const q = query(collection(db, 'cb_properties'), where('__name__', 'in', chunk));
+            propertyPromises.push(getDocs(q));
+          }
+          
+          const snaps = await Promise.all(propertyPromises);
+          snap = {
+            empty: snaps.every(s => s.empty),
+            docs: snaps.flatMap(s => s.docs)
+          };
         }
+        if (snap.empty && this.role === 'admin') {
+          const { addDoc } = await import('firebase/firestore')
+          const newDoc = await addDoc(collection(db, 'cb_properties'), {
+            name: 'Default Property',
+            createdAt: new Date()
+          })
+          this.properties = [{ id: newDoc.id, name: 'Default Property' }]
+          this.currentPropertyId = newDoc.id
+          localStorage.setItem('lastPropertyId', newDoc.id)
+        } else {
+          this.properties = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
 
-        const snap = await getDocs(q)
-        this.properties = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-
-        // If current property is not in the list, reset it
-        if (this.currentPropertyId && !this.properties.find(p => p.id === this.currentPropertyId)) {
-          this.currentPropertyId = this.properties[0]?.id || null
+          // If current property is not in the list, reset it
+          if (this.currentPropertyId && !this.properties.find(p => p.id === this.currentPropertyId)) {
+            this.currentPropertyId = this.properties[0]?.id || null
+          }
         }
       } catch (err) {
         console.error("Error fetching properties:", err)

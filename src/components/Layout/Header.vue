@@ -1,25 +1,30 @@
 <template>
   <header class="top-header">
-    <div class="property-selector" v-if="authStore.properties.length > 0">
-      <div class="selector-container">
-        <Hotel :size="18" class="hotel-icon" />
-        <select 
-          :value="authStore.currentPropertyId" 
-          @change="e => authStore.selectProperty(e.target.value)"
-          class="property-select"
-        >
-          <option v-for="p in authStore.properties" :key="p.id" :value="p.id">
-            {{ p.name }}
-          </option>
-        </select>
-        <ChevronDown :size="14" class="chevron-icon" />
+    <div class="header-left">
+      <button class="mobile-menu-btn" @click="uiStore.toggleSidebar()">
+        <Menu :size="24" />
+      </button>
+      
+      <div class="property-selector" v-if="authStore.properties.length > 0">
+        <div class="selector-container">
+          <Hotel :size="18" class="hotel-icon" />
+          <select 
+            :value="authStore.currentPropertyId" 
+            @change="e => authStore.selectProperty(e.target.value)"
+            class="property-select"
+          >
+            <option v-for="p in authStore.properties" :key="p.id" :value="p.id">
+              {{ p.name }}
+            </option>
+          </select>
+          <ChevronDown :size="14" class="chevron-icon" />
+        </div>
       </div>
     </div>
-    <div v-else></div>
     
     <div class="header-actions">
       <div class="user-profile">
-        <div class="user-text">
+        <div class="user-text desktop-only">
           <span class="user-name">{{ authStore.user?.email }}</span>
           <span class="user-role badge">{{ authStore.role }}</span>
         </div>
@@ -32,9 +37,12 @@
 </template>
 
 <script setup>
-import { User, Hotel, ChevronDown } from 'lucide-vue-next'
+import { User, Hotel, ChevronDown, Menu } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
+import { useUIStore } from '../../stores/ui'
+
 const authStore = useAuthStore()
+const uiStore = useUIStore()
 </script>
 
 <style scoped>
@@ -49,6 +57,36 @@ const authStore = useAuthStore()
   position: sticky;
   top: 0;
   z-index: 10;
+}
+
+@media (max-width: 1024px) {
+  .top-header {
+    padding: 0 1rem;
+  }
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.mobile-menu-btn {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--text-main);
+  cursor: pointer;
+  padding: 0.5rem;
+  margin-left: -0.5rem;
+}
+
+@media (max-width: 1024px) {
+  .mobile-menu-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 .property-selector {
@@ -66,6 +104,13 @@ const authStore = useAuthStore()
   border-radius: 12px;
   position: relative;
   transition: all 0.2s ease;
+}
+
+@media (max-width: 640px) {
+  .selector-container {
+    padding: 0.4rem 0.75rem;
+    gap: 0.5rem;
+  }
 }
 
 .selector-container:hover {
@@ -90,11 +135,25 @@ const authStore = useAuthStore()
   outline: none;
 }
 
+@media (max-width: 640px) {
+  .property-select {
+    font-size: 0.8125rem;
+    max-width: 120px;
+    padding-right: 1.25rem;
+  }
+}
+
 .chevron-icon {
   position: absolute;
   right: 1rem;
   pointer-events: none;
   color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .chevron-icon {
+    right: 0.75rem;
+  }
 }
 
 .user-profile {
@@ -103,10 +162,22 @@ const authStore = useAuthStore()
   gap: 1rem;
 }
 
+@media (max-width: 640px) {
+  .user-profile {
+    gap: 0.5rem;
+  }
+}
+
 .user-text {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+
+.desktop-only {
+  @media (max-width: 768px) {
+    display: none;
+  }
 }
 
 .user-name {
@@ -131,5 +202,12 @@ const authStore = useAuthStore()
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .avatar {
+    width: 32px;
+    height: 32px;
+  }
 }
 </style>

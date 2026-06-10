@@ -8,6 +8,9 @@ import {
   limit, 
   onSnapshot, 
   addDoc, 
+  updateDoc,
+  deleteDoc,
+  doc,
   serverTimestamp,
   where,
   getDocs
@@ -66,14 +69,57 @@ export function useTransactions() {
     return await addDoc(collection(db, 'cb_transactions'), processedData)
   }
 
+  const updateTransaction = async (id, data) => {
+    const amountRWF = calculateRWF(data.amountOriginal, data.exchangeRate, data.currency)
+    const processedData = {
+      ...data,
+      amountRWF,
+      inRWF: data.type === 'income' ? amountRWF : 0,
+      outRWF: data.type === 'expense' ? amountRWF : 0,
+      updatedAt: serverTimestamp()
+    }
+    return await updateDoc(doc(db, 'cb_transactions', id), processedData)
+  }
+
+  const deleteTransaction = async (id) => {
+    return await deleteDoc(doc(db, 'cb_transactions', id))
+  }
+
   const stats = computed(() => {
-    const totalIn = transactions.value.reduce((sum, t) => sum + (Number(t.inRWF) || 0), 0)
-    const totalOut = transactions.value.reduce((sum, t) => sum + (Number(t.outRWF) || 0), 0)
+    const rwfIn = transactions.value
+      .filter(t => t.currency === 'RWF')
+      .reduce((sum, t) => sum + (Number(t.inRWF) || 0), 0)
+    const rwfOut = transactions.value
+      .filter(t => t.currency === 'RWF')
+      .reduce((sum, t) => sum + (Number(t.outRWF) || 0), 0)
+
+    const usdIn = transactions.value
+      .filter(t => t.currency === 'USD')
+      .reduce((sum, t) => sum + (t.type === 'income' ? (Number(t.amountOriginal) || 0) : 0), 0)
+    const usdOut = transactions.value
+      .filter(t => t.currency === 'USD')
+      .reduce((sum, t) => sum + (t.type === 'expense' ? (Number(t.amountOriginal) || 0) : 0), 0)
+
+    // Also calculate grand total in RWF (including converted USD)
+    const totalInRWF = transactions.value.reduce((sum, t) => sum + (Number(t.inRWF) || 0), 0)
+    const totalOutRWF = transactions.value.reduce((sum, t) => sum + (Number(t.outRWF) || 0), 0)
     
     return {
-      totalIn,
-      totalOut,
-      balance: totalIn - totalOut
+      RWF: {
+        totalIn: rwfIn,
+        totalOut: rwfOut,
+        balance: rwfIn - rwfOut
+      },
+      USD: {
+        totalIn: usdIn,
+        totalOut: usdOut,
+        balance: usdIn - usdOut
+      },
+      combinedRWF: {
+        totalIn: totalInRWF,
+        totalOut: totalOutRWF,
+        balance: totalInRWF - totalOutRWF
+      }
     }
   })
 
@@ -82,6 +128,8 @@ export function useTransactions() {
     loading,
     fetchTransactions,
     addTransaction,
+    updateTransaction,
+    deleteTransaction,
     stats,
     calculateRWF
   }

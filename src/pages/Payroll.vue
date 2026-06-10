@@ -12,7 +12,10 @@
     </header>
 
     <div class="grid staff-grid">
-      <div class="card" v-for="person in staff" :key="person.id">
+      <div class="card staff-card" v-for="person in staff" :key="person.id">
+        <button class="btn-delete-staff" @click="handleDelete(person.id, person.name)" title="Remove Staff" v-if="authStore.isManager">
+          <Trash2 :size="16" />
+        </button>
         <div class="staff-header">
           <div class="avatar">{{ person.name.charAt(0) }}</div>
           <div class="info">
@@ -70,14 +73,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
-import { UserPlus } from 'lucide-vue-next'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { UserPlus, Trash2 } from 'lucide-vue-next'
 import { usePayroll } from '../composables/usePayroll'
 import { useAuthStore } from '../stores/auth'
 import StaffForm from '../components/Payroll/StaffForm.vue'
 import PayrollProcessForm from '../components/Payroll/PayrollProcessForm.vue'
 
-const { staff, payrollHistory, fetchStaff, fetchPayrollHistory } = usePayroll()
+const { staff, payrollHistory, fetchStaff, fetchPayrollHistory, deleteStaff } = usePayroll()
 const authStore = useAuthStore()
 const showStaffForm = ref(false)
 const selectedStaff = ref(null)
@@ -90,6 +93,11 @@ onMounted(() => {
   unsubPayroll = fetchPayrollHistory()
 })
 
+onBeforeUnmount(() => {
+  if (unsubStaff) unsubStaff()
+  if (unsubPayroll) unsubPayroll()
+})
+
 watch(() => authStore.currentPropertyId, () => {
   if (unsubStaff) unsubStaff()
   if (unsubPayroll) unsubPayroll()
@@ -100,11 +108,47 @@ watch(() => authStore.currentPropertyId, () => {
 const startPayroll = (person) => {
   selectedStaff.value = person
 }
+
+const handleDelete = async (staffId, name) => {
+  if (confirm(`Are you sure you want to remove ${name} from the payroll?`)) {
+    try {
+      await deleteStaff(staffId)
+    } catch (e) {
+      console.error("Error deleting staff:", e)
+      alert("Failed to delete staff member.")
+    }
+  }
+}
 </script>
 
 <style scoped>
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
 .staff-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin-bottom: 3rem; }
+
+.staff-card {
+  position: relative;
+}
+
+.btn-delete-staff {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.25rem;
+  border-radius: 0.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.btn-delete-staff:hover {
+  color: var(--danger);
+  background: #fef2f2;
+}
 
 .staff-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
 .avatar { width: 48px; height: 48px; background: #eef2ff; color: #4f46e5; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.25rem; }

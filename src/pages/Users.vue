@@ -36,9 +36,14 @@
               </td>
               <td><span class="status-indicator active">Active</span></td>
               <td class="text-right">
-                <button class="btn btn-icon text-error" @click="handleDelete(user.id)" v-if="user.role !== 'admin'">
-                  <Trash2 :size="16" />
-                </button>
+                <div class="flex justify-end gap-2">
+                  <button class="btn btn-icon btn-ghost" @click="handleEdit(user)">
+                    <Edit2 :size="16" />
+                  </button>
+                  <button class="btn btn-icon text-error btn-ghost" @click="handleDelete(user.id)" v-if="user.role !== 'admin'">
+                    <Trash2 :size="16" />
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -46,22 +51,22 @@
       </div>
     </div>
 
-    <!-- Add User Modal -->
+    <!-- User Modal (Add/Edit) -->
     <div v-if="showAddModal" class="modal-overlay" @click.self="showAddModal = false">
       <div class="modal-card">
-        <h3>Create Staff Account</h3>
-        <p class="text-muted mb-6">Note: For security, the user will need to log in with the password you set. You should inform them to change it after first login.</p>
+        <h3>{{ editingUserId ? 'Edit Staff Account' : 'Create Staff Account' }}</h3>
+        <p class="text-muted mb-6" v-if="!editingUserId">Note: For security, the user will need to log in with the password you set. You should inform them to change it after first login.</p>
         
-        <form @submit.prevent="handleAdd">
+        <form @submit.prevent="handleSubmit">
           <div class="form-group mb-4">
             <label>Full Name</label>
             <input v-model="form.name" required class="input" placeholder="e.g. John Doe" />
           </div>
           <div class="form-group mb-4">
             <label>Email Address</label>
-            <input type="email" v-model="form.email" required class="input" placeholder="staff@bookello.com" />
+            <input type="email" v-model="form.email" required class="input" placeholder="staff@bookello.com" :disabled="editingUserId" />
           </div>
-          <div class="form-group mb-4">
+          <div class="form-group mb-4" v-if="!editingUserId">
             <label>Initial Password</label>
             <input type="password" v-model="form.password" required class="input" placeholder="Min 6 characters" />
           </div>
@@ -70,6 +75,7 @@
             <select v-model="form.role" class="input">
               <option value="manager">Manager</option>
               <option value="accountant">Accountant</option>
+              <option value="admin" v-if="authStore.isAdmin">Admin</option>
             </select>
           </div>
 
@@ -92,7 +98,7 @@
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" @click="showAddModal = false">Cancel</button>
             <button type="submit" class="btn btn-primary" :disabled="submitting">
-              {{ submitting ? 'Creating...' : 'Create Account' }}
+              {{ submitting ? 'Processing...' : (editingUserId ? 'Update Account' : 'Create Account') }}
             </button>
           </div>
         </form>
@@ -103,11 +109,11 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed, watch } from 'vue'
-import { UserPlus, Trash2, CheckCircle2, ShieldCheck } from 'lucide-vue-next'
+import { UserPlus, Trash2, Edit2, CheckCircle2, ShieldCheck } from 'lucide-vue-next'
 import { db, firebaseConfig } from '../firebase/config'
 import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth'
-import { collection, query, onSnapshot, doc, setDoc, deleteDoc, getDocs } from 'firebase/firestore'
+import { collection, query, onSnapshot, doc, setDoc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore'
 import { useAuthStore } from '../stores/auth'
 
 const authStore = useAuthStore()
@@ -115,6 +121,7 @@ const users = ref([])
 const properties = ref([])
 const showAddModal = ref(false)
 const submitting = ref(false)
+const editingUserId = ref(null)
 
 const form = reactive({
   name: '',
@@ -137,7 +144,7 @@ onMounted(async () => {
 })
 
 const filteredUsers = computed(() => {
-  if (!authStore.currentPropertyId) return users.value
+  if (!authStore.currentPropertyId || authStore.role === 'admin') return users.value
   return users.value.filter(u => 
     u.role === 'admin' || (u.propertyIds && u.propertyIds.includes(authStore.currentPropertyId))
   )
@@ -152,6 +159,42 @@ const toggleProperty = (id) => {
   }
 }
 
+const handleEdit = (user) => {
+  editingUserId.value = user.id
+  form.name = user.name
+  form.email = user.email
+  form.role = user.role
+  form.propertyIds = [...(user.propertyIds || [])]
+  showAddModal.value = true
+}
+
+const handleSubmit = async () => {
+  if (editingUserId.value) {
+    await handleUpdate()
+  } else {
+    await handleAdd()
+  }
+}
+
+const handleUpdate = async () => {
+  submitting.value = true
+  try {
+    await updateDoc(doc(db, 'cb_users', editingUserId.value), {
+      name: form.name,
+      role: form.role,
+      propertyIds: form.propertyIds
+    })
+    alert('User updated successfully!')
+    showAddModal.value = false
+    resetForm()
+  } catch (err) {
+    console.error(err)
+    alert('Error updating user: ' + err.message)
+  } finally {
+    submitting.value = false
+  }
+}
+
 const handleAdd = async () => {
   if (form.password.length < 6) {
     alert('Password must be at least 6 characters')
@@ -162,8 +205,6 @@ const handleAdd = async () => {
   let secondaryApp = null
   
   try {
-    // 1. Create Auth User using a secondary Firebase app instance
-    // This prevents the current Admin session from being overwritten
     const secondaryAppName = 'SecondaryApp_' + Date.now()
     secondaryApp = initializeApp(firebaseConfig, secondaryAppName)
     const secondaryAuth = getAuth(secondaryApp)
@@ -171,7 +212,6 @@ const handleAdd = async () => {
     const userCredential = await createUserWithEmailAndPassword(secondaryAuth, form.email, form.password)
     const uid = userCredential.user.uid
 
-    // 2. Create the user metadata in Firestore using the REAL UID
     await setDoc(doc(db, 'cb_users', uid), {
       name: form.name,
       email: form.email,
@@ -180,7 +220,7 @@ const handleAdd = async () => {
       createdAt: new Date()
     })
     
-    alert('Staff account created successfully! They can now log in.')
+    alert('Staff account created successfully!')
     showAddModal.value = false
     resetForm()
   } catch (err) {
@@ -193,6 +233,7 @@ const handleAdd = async () => {
 }
 
 const resetForm = () => {
+  editingUserId.value = null
   form.name = ''
   form.email = ''
   form.password = ''
@@ -205,6 +246,10 @@ const handleDelete = async (id) => {
     await deleteDoc(doc(db, 'cb_users', id))
   }
 }
+
+watch(showAddModal, (val) => {
+  if (!val) resetForm()
+})
 </script>
 
 <style scoped>

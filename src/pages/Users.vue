@@ -24,7 +24,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="user in filteredUsers" :key="user.id">
+            <tr v-for="user in paginatedUsers" :key="user.id">
               <td class="font-bold">{{ user.name }}</td>
               <td>{{ user.email }}</td>
               <td>
@@ -48,6 +48,11 @@
             </tr>
           </tbody>
         </table>
+        <PaginationControls
+          v-model:currentPage="usersPage"
+          :totalItems="filteredUsers.length"
+          :itemsPerPage="itemsPerPage"
+        />
       </div>
     </div>
 
@@ -115,6 +120,7 @@ import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth'
 import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore'
 import { useAuthStore } from '../stores/auth'
+import PaginationControls from '../components/PaginationControls.vue'
 
 const authStore = useAuthStore()
 const users = ref([])
@@ -250,6 +256,17 @@ const handleDelete = async (id) => {
 
 watch(showAddModal, (val) => {
   if (!val) resetForm()
+})
+
+// ---------- Pagination ----------
+const itemsPerPage = 15
+const usersPage = ref(1)
+const paginatedUsers = computed(() =>
+  filteredUsers.value.slice((usersPage.value - 1) * itemsPerPage, usersPage.value * itemsPerPage)
+)
+watch(() => filteredUsers.value.length, (n) => {
+  const last = Math.max(1, Math.ceil(n / itemsPerPage))
+  if (usersPage.value > last) usersPage.value = last
 })
 </script>
 

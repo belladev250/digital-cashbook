@@ -94,8 +94,8 @@
           </router-link>
         </template>
 
-        <div class="mt-auto pt-6">
-          <button @click="authStore.logout()" class="btn btn-ghost text-error w-full text-left flex items-center gap-3 px-4 py-3">
+        <div class="sign-out-wrap">
+          <button @click="authStore.logout()" class="btn btn-ghost text-error sign-out-btn">
             <LogOut :size="20" />
             <span>Sign Out</span>
           </button>
@@ -148,6 +148,24 @@ const handleNavClick = () => {
 </script>
 
 <style scoped>
+.sign-out-wrap {
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+.sign-out-btn {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  color: var(--danger);
+}
+
+.sign-out-btn:hover {
+  background: #fef2f2;
+  color: var(--danger);
+}
+
 .logo-container {
   display: flex;
   align-items: center;

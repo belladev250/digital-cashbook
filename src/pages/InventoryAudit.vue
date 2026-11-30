@@ -163,7 +163,7 @@
           </button>
         </div>
         <div class="history-list mt-6">
-          <div v-for="a in audits" :key="a.id" class="history-item">
+          <div v-for="a in paginatedAudits" :key="a.id" class="history-item">
             <div class="history-header">
               <span class="history-date">{{ formatDate(a.auditDate) }}</span>
               <span :class="['badge', a.status === 'Approved' ? 'badge-success' : 'badge-warning']">
@@ -189,14 +189,19 @@
           </div>
           <div v-if="audits.length === 0" class="empty-text">No audit history found.</div>
         </div>
+        <PaginationControls
+          v-model:currentPage="auditsPage"
+          :totalItems="audits.length"
+          :itemsPerPage="auditsPerPage"
+        />
       </div>
 
       <!-- Cycle History Section -->
       <div class="card cycle-history-section span-2 mt-8">
         <h3>Previous Audit Cycles & Reports</h3>
         <div class="cycle-grid mt-6">
-          <template v-for="c in cycles" :key="c.id">
-            <div class="cycle-card" v-if="c && c.status === 'Closed'">
+          <template v-for="c in paginatedClosedCycles" :key="c.id">
+            <div class="cycle-card">
               <div class="cycle-header">
                 <div class="flex flex-col">
                   <span class="cycle-period">{{ formatDate(c.startDate) }} - {{ formatDate(c.endDate) }}</span>
@@ -233,10 +238,15 @@
               </div>
             </div>
           </template>
-          <div v-if="cycles.filter(c => c && c.status === 'Closed').length === 0" class="empty-text">
+          <div v-if="closedCycles.length === 0" class="empty-text">
             No completed cycles yet.
           </div>
         </div>
+        <PaginationControls
+          v-model:currentPage="cyclesPage"
+          :totalItems="closedCycles.length"
+          :itemsPerPage="cyclesPerPage"
+        />
       </div>
     </div>
   </div>
@@ -250,6 +260,7 @@ import { useInventoryStore } from '../stores/inventory'
 import { Search, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
 import { format } from 'date-fns'
+import PaginationControls from '../components/PaginationControls.vue'
 
 const { audits, fetchAudits, createAudit, approveAudit, bulkCreateAudits } = useAudits()
 const inventoryStore = useInventoryStore()
@@ -425,6 +436,28 @@ const formatDate = (date) => {
     return '...'
   }
 }
+
+// ---------- Pagination ----------
+const auditsPerPage = 8
+const cyclesPerPage = 6
+const auditsPage = ref(1)
+const cyclesPage = ref(1)
+
+const closedCycles = computed(() => cycles.value.filter(c => c && c.status === 'Closed'))
+const paginatedAudits = computed(() => audits.value.slice((auditsPage.value - 1) * auditsPerPage, auditsPage.value * auditsPerPage))
+const paginatedClosedCycles = computed(() => closedCycles.value.slice((cyclesPage.value - 1) * cyclesPerPage, cyclesPage.value * cyclesPerPage))
+
+// Stay on a valid page when the list shrinks (e.g. after deleting a report)
+const clampPage = (pageRef, total, size) => {
+  const last = Math.max(1, Math.ceil(total / size))
+  if (pageRef.value > last) pageRef.value = last
+}
+watch(() => audits.value.length, (n) => clampPage(auditsPage, n, auditsPerPage))
+watch(() => closedCycles.value.length, (n) => clampPage(cyclesPage, n, cyclesPerPage))
+watch(() => authStore.currentPropertyId, () => {
+  auditsPage.value = 1
+  cyclesPage.value = 1
+})
 </script>
 
 <style scoped>

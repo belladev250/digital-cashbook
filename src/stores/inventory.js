@@ -80,7 +80,9 @@ export const useInventoryStore = defineStore('inventory', () => {
     unsubProducts = onSnapshot(productsQ, (snapshot) => {
       products.value = snapshot.docs.map(doc => ({
         id: doc.id,
-        ...doc.data()
+        // 'estimate' gives a just-added product a createdAt right away (instead of null
+        // until the server confirms), so it sorts as newest immediately
+        ...doc.data({ serverTimestamps: 'estimate' })
       }))
       loading.value.products = false
     })

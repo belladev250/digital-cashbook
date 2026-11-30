@@ -278,7 +278,7 @@
       v-if="showProductForm" 
       :product="selectedProduct"
       @close="closeProductForm" 
-      @success="fetchProducts"
+      @success="handleProductSaved"
     />
 
     <BatchForm 
@@ -383,14 +383,27 @@ watch(() => authStore.currentPropertyId, () => {
   unsubscribeBatches = fetchAllBatches()
 })
 
+// Firestore Timestamp / Date / missing -> milliseconds (missing = oldest)
+const createdMillis = (p) => {
+  const c = p.createdAt
+  if (!c) return 0
+  if (typeof c.toMillis === 'function') return c.toMillis()
+  if (c instanceof Date) return c.getTime()
+  if (typeof c.seconds === 'number') return c.seconds * 1000
+  return 0
+}
+
 const filteredProducts = computed(() => {
-  return activeProducts.value.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.value.toLowerCase()) ||
-                         p.category.toLowerCase().includes(search.value.toLowerCase())
-    const matchesCategory = !filterCategory.value || p.category === filterCategory.value
-    const matchesCurrency = p.currency === currencyTab.value
-    return matchesSearch && matchesCategory && matchesCurrency
-  })
+  return activeProducts.value
+    .filter(p => {
+      const matchesSearch = p.name.toLowerCase().includes(search.value.toLowerCase()) ||
+                           p.category.toLowerCase().includes(search.value.toLowerCase())
+      const matchesCategory = !filterCategory.value || p.category === filterCategory.value
+      const matchesCurrency = p.currency === currencyTab.value
+      return matchesSearch && matchesCategory && matchesCurrency
+    })
+    // Newest products first; products without a date keep alphabetical order at the end
+    .sort((a, b) => (createdMillis(b) - createdMillis(a)) || a.name.localeCompare(b.name))
 })
 
 const paginatedProducts = computed(() => {
@@ -513,6 +526,15 @@ const editProduct = (product) => {
 const closeProductForm = () => {
   showProductForm.value = false
   selectedProduct.value = null
+}
+
+// A newly added product appears at the top, so jump back to page 1 to show it
+const handleProductSaved = () => {
+  if (!selectedProduct.value) {
+    search.value = ''
+    filterCategory.value = ''
+    currentPage.value = 1
+  }
 }
 
 const closeBatchForm = () => {

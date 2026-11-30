@@ -267,35 +267,35 @@
               <div class="stat-icon primary"><DollarSign :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Historical Purchase</p>
-                <h3>{{ activeValuations.historicalPurchaseValue.toLocaleString() }}</h3>
+                <h3>{{ formatAmount(activeValuations.historicalPurchaseValue, valuationCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon success"><DollarSign :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Current Stock Value</p>
-                <h3>{{ activeValuations.currentStockValue.toLocaleString() }}</h3>
+                <h3>{{ formatAmount(activeValuations.currentStockValue, valuationCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon info"><TrendingUp :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Expected Sales</p>
-                <h3>{{ activeValuations.expectedSalesValue.toLocaleString() }}</h3>
+                <h3>{{ formatAmount(activeValuations.expectedSalesValue, valuationCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon success"><TrendingUp :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Expected Profit</p>
-                <h3>{{ activeValuations.expectedProfit.toLocaleString() }}</h3>
+                <h3>{{ formatAmount(activeValuations.expectedProfit, valuationCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon danger"><TrendingDown :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Sold Stock Cost</p>
-                <h3>{{ activeValuations.soldStockCost.toLocaleString() }}</h3>
+                <h3>{{ formatAmount(activeValuations.soldStockCost, valuationCurrency) }}</h3>
               </div>
             </div>
           </div>
@@ -316,7 +316,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in filteredValuationProducts" :key="p.id">
+                <tr v-for="p in paginatedValuationProducts" :key="p.id">
                   <td>
                     <div class="product-cell">
                       <span class="product-name">{{ p.name }}</span>
@@ -337,6 +337,11 @@
                 </tr>
               </tbody>
             </table>
+            <PaginationControls
+              v-model:currentPage="valuationPage"
+              :totalItems="filteredValuationProducts.length"
+              :itemsPerPage="itemsPerPage"
+            />
           </div>
         </div>
 
@@ -361,35 +366,35 @@
               <div class="stat-icon primary"><Package :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Opening Stock Value</p>
-                <h3>{{ dailyInventoryStats.openingStockValue.toLocaleString() }} {{ dailyCurrency }}</h3>
+                <h3>{{ formatAmount(dailyInventoryStats.openingStockValue, dailyCurrency) }} {{ dailyCurrency }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon success"><TrendingUp :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Added Stock Today</p>
-                <h3 class="text-income">+{{ dailyInventoryStats.addedStockToday.toLocaleString() }}</h3>
+                <h3 class="text-income">+{{ formatAmount(dailyInventoryStats.addedStockToday, dailyCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon danger"><TrendingDown :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Sold Stock Today</p>
-                <h3 class="text-expense">-{{ dailyInventoryStats.soldStockToday.toLocaleString() }}</h3>
+                <h3 class="text-expense">-{{ formatAmount(dailyInventoryStats.soldStockToday, dailyCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon danger"><TrendingDown :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Wastage Today</p>
-                <h3 class="text-expense">-{{ dailyInventoryStats.wastageToday.toLocaleString() }}</h3>
+                <h3 class="text-expense">-{{ formatAmount(dailyInventoryStats.wastageToday, dailyCurrency) }}</h3>
               </div>
             </div>
             <div class="card stat-card">
               <div class="stat-icon primary"><Package :size="20" /></div>
               <div class="stat-data">
                 <p class="stat-label">Closing Stock Value</p>
-                <h3>{{ dailyInventoryStats.closingStockValue.toLocaleString() }} {{ dailyCurrency }}</h3>
+                <h3>{{ formatAmount(dailyInventoryStats.closingStockValue, dailyCurrency) }} {{ dailyCurrency }}</h3>
               </div>
             </div>
           </div>
@@ -410,7 +415,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="m in dailyMovementsList" :key="m.id">
+                <tr v-for="m in paginatedDailyMovements" :key="m.id">
                   <td class="text-xs text-muted font-semibold">{{ formatTime(m.date) }}</td>
                   <td><strong class="text-main">{{ products.find(p => p.id === m.productId)?.name || 'Unknown Product' }}</strong></td>
                   <td>
@@ -427,6 +432,11 @@
                 </tr>
               </tbody>
             </table>
+            <PaginationControls
+              v-model:currentPage="movementsPage"
+              :totalItems="dailyMovementsList.length"
+              :itemsPerPage="itemsPerPage"
+            />
           </div>
         </div>
 
@@ -475,7 +485,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="p in payables" :key="p.id">
+                <tr v-for="p in paginatedPayables" :key="p.id">
                   <td><strong>{{ p.supplier }}</strong></td>
                   <td><span class="category-badge">{{ p.productName || 'Stock Intake' }}</span></td>
                   <td class="font-semibold">{{ p.totalAmount.toLocaleString() }} RWF</td>
@@ -493,6 +503,11 @@
                 </tr>
               </tbody>
             </table>
+            <PaginationControls
+              v-model:currentPage="payablesPage"
+              :totalItems="payables.length"
+              :itemsPerPage="itemsPerPage"
+            />
           </div>
         </div>
 
@@ -506,7 +521,7 @@
           </div>
           
           <div class="cycle-grid">
-            <div v-for="c in cycles" :key="c.id" class="card cycle-report-card">
+            <div v-for="c in paginatedCycles" :key="c.id" class="card cycle-report-card">
               <div class="cycle-report-header">
                 <div class="period">
                   <Calendar :size="16" />
@@ -553,6 +568,11 @@
             </div>
             <div v-if="cycles.length === 0" class="empty-text">No audit cycles found.</div>
           </div>
+          <PaginationControls
+            v-model:currentPage="cyclesPage"
+            :totalItems="cycles.length"
+            :itemsPerPage="cyclesPerPage"
+          />
         </div>
       </div>
     </div>
@@ -566,6 +586,7 @@ import { useCycles } from '../composables/useCycles'
 import { useInventory } from '../composables/useInventory'
 import { useInventoryStore } from '../stores/inventory'
 import { usePayables } from '../composables/usePayables'
+import PaginationControls from '../components/PaginationControls.vue'
 import { useAuthStore } from '../stores/auth'
 import { Calendar, Trash2, DollarSign, TrendingUp, TrendingDown, Package, Download } from 'lucide-vue-next'
 import * as XLSX from 'xlsx-js-style'
@@ -633,6 +654,7 @@ watch(() => authStore.currentPropertyId, () => {
 const filteredValuationProducts = computed(() => {
   return activeProducts.value.filter(p => p.currency === valuationCurrency.value)
 })
+
 
 const activeValuations = computed(() => {
   return valuations.value[valuationCurrency.value] || { currentStockValue: 0, historicalPurchaseValue: 0, expectedSalesValue: 0, expectedProfit: 0, soldStockCost: 0 }
@@ -1040,6 +1062,47 @@ const exportBalanceSheet = () => {
   XLSX.writeFile(workbook, fileName)
 }
 
+
+// ---------- Pagination for the inventory report lists ----------
+const itemsPerPage = 15
+const cyclesPerPage = 6
+const valuationPage = ref(1)
+const movementsPage = ref(1)
+const payablesPage = ref(1)
+const cyclesPage = ref(1)
+
+const pageSlice = (list, page, size) => list.slice((page - 1) * size, page * size)
+
+const paginatedValuationProducts = computed(() => pageSlice(filteredValuationProducts.value, valuationPage.value, itemsPerPage))
+const paginatedDailyMovements = computed(() => pageSlice(dailyMovementsList.value, movementsPage.value, itemsPerPage))
+const paginatedPayables = computed(() => pageSlice(payables.value, payablesPage.value, itemsPerPage))
+const paginatedCycles = computed(() => pageSlice(cycles.value, cyclesPage.value, cyclesPerPage))
+
+// Back to page 1 whenever the filter behind a list changes
+watch(valuationCurrency, () => { valuationPage.value = 1 })
+watch([reportDate, dailyCurrency], () => { movementsPage.value = 1 })
+watch(() => authStore.currentPropertyId, () => {
+  valuationPage.value = 1
+  movementsPage.value = 1
+  payablesPage.value = 1
+  cyclesPage.value = 1
+})
+
+// Stay on a valid page if a list shrinks (e.g. a cycle is deleted)
+const clampPage = (pageRef, total, size) => {
+  const last = Math.max(1, Math.ceil(total / size))
+  if (pageRef.value > last) pageRef.value = last
+}
+watch(() => filteredValuationProducts.value.length, (n) => clampPage(valuationPage, n, itemsPerPage))
+watch(() => dailyMovementsList.value.length, (n) => clampPage(movementsPage, n, itemsPerPage))
+watch(() => payables.value.length, (n) => clampPage(payablesPage, n, itemsPerPage))
+watch(() => cycles.value.length, (n) => clampPage(cyclesPage, n, cyclesPerPage))
+
+// Card amounts: whole numbers for RWF, cents for other currencies
+const formatAmount = (value, currency = 'RWF') => {
+  const digits = currency === 'RWF' ? 0 : 2
+  return Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits })
+}
 </script>
 
 <style scoped>
@@ -1119,32 +1182,43 @@ const exportBalanceSheet = () => {
 .net-profit { font-size: 1.25rem; font-weight: 800; color: #10b981; }
 .net-profit.loss { color: #ef4444; }
 
+/* Summary cards: equal widths with set column counts so no card gets squeezed
+   (5 in a row on wide screens, 3 + 2 on laptops, 2 on tablets, 1 on phones) */
 .stats-grid { 
   display: grid; 
-  grid-template-columns: repeat(5, 1fr); 
+  grid-template-columns: repeat(5, minmax(0, 1fr)); 
   gap: 1rem; 
   margin-bottom: 2rem; 
 }
 .stats-grid.grid-cols-3 {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-width: 1024px) {
-  .stats-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
+@media (max-width: 1700px) {
+  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+  .stats-grid,
+  .stats-grid.grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-  .stats-grid.grid-cols-3 {
-    grid-template-columns: 1fr;
-  }
+  .stats-grid,
+  .stats-grid.grid-cols-3 { grid-template-columns: 1fr; }
 }
 
-.stat-card { display: flex; align-items: center; gap: 1rem; padding: 1rem; }
+.stat-card { display: flex; align-items: center; gap: 1rem; padding: 1rem; min-width: 0; }
+.stat-data { min-width: 0; }
+.stat-data .stat-label { line-height: 1.3; margin-bottom: 0.25rem; }
+/* Keep each amount on one line; never split a number in the middle */
+.stat-data h3 {
+  margin-bottom: 0;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .stat-card.border-danger {
   border-left: 4px solid var(--danger);
 }
@@ -1158,6 +1232,33 @@ const exportBalanceSheet = () => {
   background: #f1f5f9;
   padding: 0.2rem;
   border-radius: 0.5rem;
+}
+
+/* Currency switcher (RWF / USD) - same look as the Inventory page tabs */
+.currency-tabs {
+  display: flex;
+  gap: 0.25rem;
+  width: fit-content;
+}
+
+.tab-btn {
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.375rem;
+  border: none;
+  background: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tab-btn:hover { background: #e2e8f0; }
+
+.tab-btn.active {
+  background: white;
+  color: var(--primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
 .currency-tabs.sm .tab-btn {

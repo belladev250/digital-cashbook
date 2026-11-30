@@ -53,7 +53,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="p in payrollHistory" :key="p.id">
+            <tr v-for="p in paginatedPayroll" :key="p.id">
               <td>{{ p.month }}</td>
               <td>{{ p.staffName }}</td>
               <td>{{ p.daysWorked }}</td>
@@ -64,6 +64,11 @@
             </tr>
           </tbody>
         </table>
+        <PaginationControls
+          v-model:currentPage="payrollPage"
+          :totalItems="payrollHistory.length"
+          :itemsPerPage="itemsPerPage"
+        />
       </div>
     </section>
 
@@ -73,12 +78,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { UserPlus, Trash2 } from 'lucide-vue-next'
 import { usePayroll } from '../composables/usePayroll'
 import { useAuthStore } from '../stores/auth'
 import StaffForm from '../components/Payroll/StaffForm.vue'
 import PayrollProcessForm from '../components/Payroll/PayrollProcessForm.vue'
+import PaginationControls from '../components/PaginationControls.vue'
 
 const { staff, payrollHistory, fetchStaff, fetchPayrollHistory, deleteStaff } = usePayroll()
 const authStore = useAuthStore()
@@ -119,6 +125,14 @@ const handleDelete = async (staffId, name) => {
     }
   }
 }
+
+// ---------- Pagination ----------
+const itemsPerPage = 15
+const payrollPage = ref(1)
+const paginatedPayroll = computed(() =>
+  payrollHistory.value.slice((payrollPage.value - 1) * itemsPerPage, payrollPage.value * itemsPerPage)
+)
+watch(() => authStore.currentPropertyId, () => { payrollPage.value = 1 })
 </script>
 
 <style scoped>

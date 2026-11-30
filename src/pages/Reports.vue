@@ -9,7 +9,7 @@
 
     <div class="report-tabs card">
       <div 
-        v-for="tab in ['Weekly', 'Monthly', 'Profit & Loss', 'Inventory']" 
+        v-for="tab in ['Weekly', 'Monthly', 'Profit & Loss', 'Balance Sheet', 'Inventory']" 
         :key="tab"
         :class="['report-tab', { active: activeTab === tab }]"
         @click="activeTab = tab"
@@ -83,6 +83,23 @@
       <div v-if="activeTab === 'Profit & Loss'" class="report-view">
         <div class="section-header">
           <h2>Profit & Loss Statement</h2>
+          <div class="filters" style="display: flex; gap: 0.5rem; align-items: center">
+            <select
+              v-model="dateRange"
+              class="input filter-select"
+              style="height: 38px; border-radius: 0.5rem; border: 1px solid var(--border)"
+            >
+              <option value="all">All Time</option>
+              <option value="1m">Last 1 Month</option>
+              <option value="3m">Last 3 Months</option>
+              <option value="6m">Last 6 Months</option>
+              <option value="1y">Last 1 Year</option>
+            </select>
+            <button class="btn btn-primary" @click="exportProfitLoss">
+              <Download :size="18" />
+              Export to Excel
+            </button>
+          </div>
         </div>
         <div class="card pl-card">
           <div class="pl-section">
@@ -113,6 +130,84 @@
             <div class="pl-row net-profit" :class="{ 'loss': (totalIncome - totalExpense) < 0 }">
               <span>Net Profit / Loss</span>
               <span>{{ ((totalIncome || 0) - (totalExpense || 0)).toLocaleString() }} RWF</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Balance Sheet -->
+      <div v-if="activeTab === 'Balance Sheet'" class="report-view">
+        <div class="section-header">
+          <h2>Balance Sheet Report</h2>
+          <div class="filters" style="display: flex; gap: 0.5rem; align-items: center">
+            <select
+              v-model="dateRange"
+              class="input filter-select"
+              style="height: 38px; border-radius: 0.5rem; border: 1px solid var(--border)"
+            >
+              <option value="all">All Time</option>
+              <option value="1m">Last 1 Month</option>
+              <option value="3m">Last 3 Months</option>
+              <option value="6m">Last 6 Months</option>
+              <option value="1y">Last 1 Year</option>
+            </select>
+            <button class="btn btn-primary" @click="exportBalanceSheet">
+              <Download :size="18" />
+              Export to Excel
+            </button>
+          </div>
+        </div>
+        <div class="card pl-card">
+          <div class="pl-section">
+            <h3 class="text-income" style="border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; margin-bottom: 1rem">Assets</h3>
+            <div class="pl-row">
+              <span>Cash & Cash Equivalents (selected period)</span>
+              <span>{{ (cashBalance || 0).toLocaleString() }} RWF</span>
+            </div>
+            <div class="pl-row">
+              <span>Inventory Stock Value</span>
+              <span>{{ (inventoryValue || 0).toLocaleString() }} RWF</span>
+            </div>
+            <div class="pl-row total">
+              <span>Total Assets</span>
+              <span>{{ (totalAssets || 0).toLocaleString() }} RWF</span>
+            </div>
+          </div>
+
+          <div class="pl-section">
+            <h3 class="text-expense" style="border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; margin-bottom: 1rem">Liabilities</h3>
+            <div class="pl-row">
+              <span>Supplier Payables</span>
+              <span>{{ (totalLiabilities || 0).toLocaleString() }} RWF</span>
+            </div>
+            <div class="pl-row total">
+              <span>Total Liabilities</span>
+              <span>{{ (totalLiabilities || 0).toLocaleString() }} RWF</span>
+            </div>
+          </div>
+
+          <div class="pl-section">
+            <h3 style="color: #4f46e5; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; margin-bottom: 1rem">Equity</h3>
+            <div class="pl-row">
+              <span>Retained Earnings (Net Profit/Loss for period)</span>
+              <span :class="netProfit >= 0 ? 'text-income' : 'text-expense'">
+                {{ (netProfit || 0).toLocaleString() }} RWF
+              </span>
+            </div>
+            <div class="pl-row">
+              <span>Owner's Capital & Retained Net Worth</span>
+              <span>{{ (ownerCapital || 0).toLocaleString() }} RWF</span>
+            </div>
+            <div class="pl-row total">
+              <span>Total Equity</span>
+              <span>{{ (totalEquity || 0).toLocaleString() }} RWF</span>
+            </div>
+          </div>
+
+          <div class="pl-footer">
+            <div class="pl-row net-profit">
+              <span>Total Liabilities & Equity</span>
+              <span>{{ (totalLiabilitiesAndEquity || 0).toLocaleString() }} RWF</span>
             </div>
           </div>
         </div>
@@ -472,12 +567,13 @@ import { useInventory } from '../composables/useInventory'
 import { useInventoryStore } from '../stores/inventory'
 import { usePayables } from '../composables/usePayables'
 import { useAuthStore } from '../stores/auth'
-import { Calendar, Trash2, DollarSign, TrendingUp, TrendingDown, Package } from 'lucide-vue-next'
+import { Calendar, Trash2, DollarSign, TrendingUp, TrendingDown, Package, Download } from 'lucide-vue-next'
+import * as XLSX from 'xlsx-js-style'
 import { format, startOfWeek, endOfWeek, getWeek, parseISO } from 'date-fns'
 
 const { transactions, stats, fetchTransactions } = useTransactions()
 const { cycles, fetchCycles, deleteCycle } = useCycles()
-const { products, valuations, getProductValuation, fetchProducts } = useInventory()
+const { products, activeProducts, valuations, getProductValuation, fetchProducts } = useInventory()
 const { payables, fetchPayables, totalDebt, totalPaid, totalInvoiced } = usePayables()
 const inventoryStore = useInventoryStore()
 const authStore = useAuthStore()
@@ -485,6 +581,7 @@ const authStore = useAuthStore()
 const activeTab = ref('Weekly')
 const inventorySubTab = ref('Valuation')
 const selectedMonth = ref(format(new Date(), 'MMMM yyyy'))
+const dateRange = ref('all')
 
 // Valuation Currency tab
 const valuationCurrency = ref('RWF')
@@ -534,7 +631,7 @@ watch(() => authStore.currentPropertyId, () => {
 
 // Sub-Tab 1: Valuation List computed data
 const filteredValuationProducts = computed(() => {
-  return products.value.filter(p => p.currency === valuationCurrency.value)
+  return activeProducts.value.filter(p => p.currency === valuationCurrency.value)
 })
 
 const activeValuations = computed(() => {
@@ -587,7 +684,7 @@ const dailyInventoryStats = computed(() => {
 
     if (['INTAKE', 'AUDIT_INCREASE', 'RETURN'].includes(m.type)) {
       closingStockValue -= costValue
-    } else if (['SALE', 'AUDIT_DECREASE', 'WASTAGE', 'EXPIRED', 'TRANSFER'].includes(m.type)) {
+    } else if (['SALE', 'AUDIT_DECREASE', 'WASTAGE', 'EXPIRED', 'TRANSFER', 'PRODUCT_DELETED'].includes(m.type)) {
       closingStockValue += costValue
     }
   })
@@ -609,7 +706,7 @@ const dailyInventoryStats = computed(() => {
 
     if (m.type === 'INTAKE') {
       addedStockToday += costValue
-    } else if (['WASTAGE', 'EXPIRED', 'TRANSFER'].includes(m.type)) {
+    } else if (['WASTAGE', 'EXPIRED', 'TRANSFER', 'PRODUCT_DELETED'].includes(m.type)) {
       wastageToday += costValue
     }
   })
@@ -724,14 +821,224 @@ const getCategoryMonthlyTotal = (category, monthYear) => {
     .reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0)
 }
 
+// ---------- Period filter (P&L and Balance Sheet) ----------
+const startDate = computed(() => {
+  let date = null
+  if (dateRange.value === '1m') {
+    date = new Date()
+    date.setMonth(date.getMonth() - 1)
+  } else if (dateRange.value === '3m') {
+    date = new Date()
+    date.setMonth(date.getMonth() - 3)
+  } else if (dateRange.value === '6m') {
+    date = new Date()
+    date.setMonth(date.getMonth() - 6)
+  } else if (dateRange.value === '1y') {
+    date = new Date()
+    date.setFullYear(date.getFullYear() - 1)
+  }
+  return date
+})
+
+const filteredTransactions = computed(() => {
+  const start = startDate.value
+  if (!start) return transactions.value
+  return transactions.value.filter(t => t.date >= start)
+})
+
 const getCategoryTotal = (category) => {
-  return transactions.value
+  return filteredTransactions.value
     .filter(t => t.category === category)
     .reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0)
 }
 
-const totalIncome = computed(() => transactions.value.filter(t => t.type === 'income').reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0))
-const totalExpense = computed(() => transactions.value.filter(t => t.type === 'expense').reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0))
+const totalIncome = computed(() => filteredTransactions.value.filter(t => t.type === 'income').reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0))
+const totalExpense = computed(() => filteredTransactions.value.filter(t => t.type === 'expense').reduce((sum, t) => sum + (Number(t.amountRWF) || 0), 0))
+
+// ---------- Balance Sheet ----------
+const cashBalance = computed(() => filteredTransactions.value.reduce((sum, t) => sum + (Number(t.inRWF) - Number(t.outRWF)), 0))
+const inventoryValue = computed(() => valuations.value.RWF?.currentStockValue || 0)
+const totalAssets = computed(() => cashBalance.value + inventoryValue.value)
+const totalLiabilities = computed(() => totalDebt.value || 0)
+const netProfit = computed(() => totalIncome.value - totalExpense.value)
+const totalEquity = computed(() => totalAssets.value - totalLiabilities.value)
+const ownerCapital = computed(() => totalEquity.value - netProfit.value)
+const totalLiabilitiesAndEquity = computed(() => totalLiabilities.value + totalEquity.value)
+
+// ---------- Excel exports ----------
+const rangeLabel = () => {
+  if (dateRange.value === 'all') return 'All Time'
+  if (dateRange.value === '1m') return 'Last 1 Month'
+  if (dateRange.value === '3m') return 'Last 3 Months'
+  if (dateRange.value === '6m') return 'Last 6 Months'
+  return 'Last 1 Year'
+}
+
+const fullBorder = (rgb) => ({
+  top: { style: 'thin', color: { rgb } },
+  bottom: { style: 'thin', color: { rgb } },
+  left: { style: 'thin', color: { rgb } },
+  right: { style: 'thin', color: { rgb } }
+})
+
+// Shared sheet styles for the financial statements
+const reportStyles = () => {
+  const rowBorder = fullBorder('F3F4F6')
+  const baseFont = { name: 'Segoe UI', sz: 10, color: { rgb: '374151' } }
+  const zebraFill = { fgColor: { rgb: 'F9FAFB' } }
+  const header = {
+    font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+    fill: { fgColor: { rgb: '312E81' } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: fullBorder('D1D5DB')
+  }
+  const totalBorder = {
+    top: { style: 'thin', color: { rgb: '1E1B4B' } },
+    bottom: { style: 'thin', color: { rgb: '1E1B4B' } }
+  }
+  return {
+    title: { font: { name: 'Segoe UI', sz: 16, bold: true, color: { rgb: '1E1B4B' } } },
+    subtitle: { font: { name: 'Segoe UI', sz: 11, italic: true, color: { rgb: '4B5563' } } },
+    section: { font: { name: 'Segoe UI', sz: 12, bold: true, color: { rgb: '111827' } } },
+    header,
+    headerRight: { ...header, alignment: { horizontal: 'right', vertical: 'center' } },
+    text: { font: baseFont, alignment: { horizontal: 'left', vertical: 'center' }, border: rowBorder },
+    textZebra: { font: baseFont, fill: zebraFill, alignment: { horizontal: 'left', vertical: 'center' }, border: rowBorder },
+    num: { font: baseFont, alignment: { horizontal: 'right', vertical: 'center' }, border: rowBorder },
+    numZebra: { font: baseFont, fill: zebraFill, alignment: { horizontal: 'right', vertical: 'center' }, border: rowBorder },
+    totalLabel: { font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: '111827' } }, border: totalBorder },
+    totalValue: {
+      font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: '1E1B4B' } },
+      alignment: { horizontal: 'right', vertical: 'center' },
+      border: totalBorder
+    }
+  }
+}
+
+const reportHeaderRows = (rows, st, propertyName, title) => {
+  rows.push([{ v: propertyName, t: 's', s: st.title }])
+  rows.push([{ v: title, t: 's', s: st.title }])
+  rows.push([{ v: `Generated on ${format(new Date(), 'dd MMMM yyyy, HH:mm')}`, t: 's', s: st.subtitle }])
+  rows.push([{ v: `Filter Range: ${rangeLabel()}`, t: 's', s: st.subtitle }])
+  rows.push([])
+}
+
+const exportProfitLoss = () => {
+  const propertyName = authStore.currentProperty?.name || 'Property'
+  const dateStr = format(new Date(), 'dd-MMM-yyyy')
+  const fileName = `${propertyName.replace(/\s+/g, '_')}_Income_Statement_${dateStr}.xlsx`
+  const st = reportStyles()
+  const rows = []
+
+  const netStyle = {
+    font: { name: 'Segoe UI', sz: 12, bold: true, color: { rgb: '15803D' } },
+    fill: { fgColor: { rgb: 'DCFCE7' } },
+    border: {
+      top: { style: 'thin', color: { rgb: '15803D' } },
+      bottom: { style: 'double', color: { rgb: '15803D' } },
+      left: { style: 'thin', color: { rgb: 'DCFCE7' } },
+      right: { style: 'thin', color: { rgb: 'DCFCE7' } }
+    }
+  }
+  const netValueStyle = { ...netStyle, alignment: { horizontal: 'right', vertical: 'center' } }
+
+  reportHeaderRows(rows, st, propertyName, 'Profit & Loss (Income) Statement')
+
+  rows.push([{ v: 'Revenue (Income)', t: 's', s: st.section }])
+  rows.push([{ v: 'Category', t: 's', s: st.header }, { v: 'Amount (RWF)', t: 's', s: st.headerRight }])
+  incomeCategories.forEach((cat, i) => {
+    const amount = getCategoryTotal(cat) || 0
+    const zebra = i % 2 === 1
+    rows.push([{ v: cat, t: 's', s: zebra ? st.textZebra : st.text }, { v: amount, t: 'n', s: zebra ? st.numZebra : st.num }])
+  })
+  rows.push([{ v: 'Total Revenue', t: 's', s: st.totalLabel }, { v: totalIncome.value, t: 'n', s: st.totalValue }])
+  rows.push([])
+
+  rows.push([{ v: 'Operating Expenses', t: 's', s: st.section }])
+  rows.push([{ v: 'Category', t: 's', s: st.header }, { v: 'Amount (RWF)', t: 's', s: st.headerRight }])
+  expenseCategories.forEach((cat, i) => {
+    const amount = getCategoryTotal(cat) || 0
+    const zebra = i % 2 === 1
+    rows.push([{ v: cat, t: 's', s: zebra ? st.textZebra : st.text }, { v: amount, t: 'n', s: zebra ? st.numZebra : st.num }])
+  })
+  rows.push([{ v: 'Total Expenses', t: 's', s: st.totalLabel }, { v: totalExpense.value, t: 'n', s: st.totalValue }])
+  rows.push([])
+
+  // Net result turns red when it is a loss
+  const net = totalIncome.value - totalExpense.value
+  const isLoss = net < 0
+  const lossOverride = (style) => ({
+    ...style,
+    font: { ...style.font, color: { rgb: 'B91C1C' } },
+    fill: { fgColor: { rgb: 'FEE2E2' } },
+    border: {
+      ...style.border,
+      top: { style: 'thin', color: { rgb: 'B91C1C' } },
+      bottom: { style: 'double', color: { rgb: 'B91C1C' } }
+    }
+  })
+  rows.push([
+    { v: 'Net Profit / Loss', t: 's', s: isLoss ? lossOverride(netStyle) : netStyle },
+    { v: net, t: 'n', s: isLoss ? lossOverride(netValueStyle) : netValueStyle }
+  ])
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  worksheet['!cols'] = [{ wch: 32 }, { wch: 18 }]
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Profit & Loss')
+  XLSX.writeFile(workbook, fileName)
+}
+
+const exportBalanceSheet = () => {
+  const propertyName = authStore.currentProperty?.name || 'Property'
+  const dateStr = format(new Date(), 'dd-MMM-yyyy')
+  const fileName = `${propertyName.replace(/\s+/g, '_')}_Balance_Sheet_${dateStr}.xlsx`
+  const st = reportStyles()
+  const rows = []
+
+  reportHeaderRows(rows, st, propertyName, 'Balance Sheet Report')
+
+  rows.push([{ v: 'Assets', t: 's', s: st.section }])
+  rows.push([{ v: 'Asset Description', t: 's', s: st.header }, { v: 'Value (RWF)', t: 's', s: st.headerRight }])
+  rows.push([{ v: 'Cash & Cash Equivalents (selected period)', t: 's', s: st.text }, { v: cashBalance.value, t: 'n', s: st.num }])
+  rows.push([{ v: 'Inventory Stock Value', t: 's', s: st.textZebra }, { v: inventoryValue.value, t: 'n', s: st.numZebra }])
+  rows.push([{ v: 'Total Assets', t: 's', s: st.totalLabel }, { v: totalAssets.value, t: 'n', s: st.totalValue }])
+  rows.push([])
+
+  rows.push([{ v: 'Liabilities', t: 's', s: st.section }])
+  rows.push([{ v: 'Liability Description', t: 's', s: st.header }, { v: 'Amount (RWF)', t: 's', s: st.headerRight }])
+  rows.push([{ v: 'Supplier Payables', t: 's', s: st.text }, { v: totalLiabilities.value, t: 'n', s: st.num }])
+  rows.push([{ v: 'Total Liabilities', t: 's', s: st.totalLabel }, { v: totalLiabilities.value, t: 'n', s: st.totalValue }])
+  rows.push([])
+
+  rows.push([{ v: 'Equity', t: 's', s: st.section }])
+  rows.push([{ v: 'Equity Component', t: 's', s: st.header }, { v: 'Amount (RWF)', t: 's', s: st.headerRight }])
+  rows.push([{ v: 'Retained Earnings (Net Profit/Loss for period)', t: 's', s: st.text }, { v: netProfit.value, t: 'n', s: st.num }])
+  rows.push([{ v: "Owner's Capital & Retained Net Worth", t: 's', s: st.textZebra }, { v: ownerCapital.value, t: 'n', s: st.numZebra }])
+  rows.push([{ v: 'Total Equity', t: 's', s: st.totalLabel }, { v: totalEquity.value, t: 'n', s: st.totalValue }])
+  rows.push([])
+
+  const grandTotal = {
+    font: { name: 'Segoe UI', sz: 12, bold: true, color: { rgb: '312E81' } },
+    fill: { fgColor: { rgb: 'EEF2FF' } },
+    border: {
+      top: { style: 'thin', color: { rgb: '312E81' } },
+      bottom: { style: 'double', color: { rgb: '312E81' } },
+      left: { style: 'thin', color: { rgb: 'EEF2FF' } },
+      right: { style: 'thin', color: { rgb: 'EEF2FF' } }
+    }
+  }
+  rows.push([
+    { v: 'Total Liabilities & Equity', t: 's', s: grandTotal },
+    { v: totalLiabilitiesAndEquity.value, t: 'n', s: { ...grandTotal, alignment: { horizontal: 'right', vertical: 'center' } } }
+  ])
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  worksheet['!cols'] = [{ wch: 45 }, { wch: 18 }]
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Balance Sheet')
+  XLSX.writeFile(workbook, fileName)
+}
 
 </script>
 

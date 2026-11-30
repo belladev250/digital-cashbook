@@ -58,12 +58,23 @@
           <Search :size="18" class="search-icon" />
           <input type="text" v-model="search" placeholder="Search description, category..." class="input search-input" />
         </div>
-        <div class="filters">
+        <div class="filters" style="display: flex; gap: 0.5rem; align-items: center">
+          <select v-model="dateRange" class="input filter-select">
+            <option value="all">All Time</option>
+            <option value="1m">Last 1 Month</option>
+            <option value="3m">Last 3 Months</option>
+            <option value="6m">Last 6 Months</option>
+            <option value="1y">Last 1 Year</option>
+          </select>
           <select v-model="filterType" class="input filter-select">
             <option value="">All Types</option>
             <option value="income">Income</option>
             <option value="expense">Expense</option>
           </select>
+          <button class="btn btn-primary" @click="exportToExcel" title="Export Ledger to Excel" style="white-space: nowrap">
+            <Download :size="18" />
+            Export to Excel
+          </button>
         </div>
       </div>
 
@@ -137,7 +148,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
-import { Plus, Search, ArrowUpRight, ArrowDownLeft, Wallet, Edit2, Trash2 } from 'lucide-vue-next'
+import { Plus, Search, ArrowUpRight, ArrowDownLeft, Wallet, Download, Edit2, Trash2 } from 'lucide-vue-next'
 import { useTransactions } from '../composables/useTransactions'
 import { useAuthStore } from '../stores/auth'
 import TransactionForm from '../components/Cashbook/TransactionForm.vue'
@@ -145,6 +156,7 @@ import PaginationControls from '../components/PaginationControls.vue'
 import { format } from 'date-fns'
 import { db } from '../firebase/config'
 import { doc, getDoc } from 'firebase/firestore'
+import * as XLSX from 'xlsx-js-style'
 
 const { transactions, stats, fetchTransactions, deleteTransaction } = useTransactions()
 const authStore = useAuthStore()
@@ -153,6 +165,7 @@ const showForm = ref(false)
 const selectedTransaction = ref(null)
 const search = ref('')
 const filterType = ref('')
+const dateRange = ref('all')
 const categories = ref([])
 const currencyTab = ref('RWF')
 
@@ -196,14 +209,30 @@ const formatDate = (date) => {
 }
 
 const filteredTransactions = computed(() => {
+  let startDate = null
+  if (dateRange.value === '1m') {
+    startDate = new Date()
+    startDate.setMonth(startDate.getMonth() - 1)
+  } else if (dateRange.value === '3m') {
+    startDate = new Date()
+    startDate.setMonth(startDate.getMonth() - 3)
+  } else if (dateRange.value === '6m') {
+    startDate = new Date()
+    startDate.setMonth(startDate.getMonth() - 6)
+  } else if (dateRange.value === '1y') {
+    startDate = new Date()
+    startDate.setFullYear(startDate.getFullYear() - 1)
+  }
+
   return transactions.value.filter(t => {
     const matchesSearch = t.description.toLowerCase().includes(search.value.toLowerCase()) ||
                          t.category.toLowerCase().includes(search.value.toLowerCase()) ||
                          (t.guestSource && t.guestSource.toLowerCase().includes(search.value.toLowerCase()))
     
     const matchesType = !filterType.value || t.type === filterType.value
-    
-    return matchesSearch && matchesType
+    const matchesDate = !startDate || t.date >= startDate
+
+    return matchesSearch && matchesType && matchesDate
   })
 })
 
@@ -214,7 +243,7 @@ const paginatedTransactions = computed(() => {
 })
 
 // Reset to first page when search/filter changes
-watch([search, filterType], () => {
+watch([search, filterType, dateRange], () => {
   currentPage.value = 1
 })
 
@@ -253,6 +282,123 @@ const closeForm = () => {
 
 const handleSuccess = () => {
   // onSnapshot handles updates automatically
+}
+
+// ---------- Excel export ----------
+const thinBorder = (rgb) => ({
+  top: { style: 'thin', color: { rgb } },
+  bottom: { style: 'thin', color: { rgb } },
+  left: { style: 'thin', color: { rgb } },
+  right: { style: 'thin', color: { rgb } }
+})
+
+const exportToExcel = () => {
+  const propertyName = authStore.currentProperty?.name || 'Property'
+  const dateStr = format(new Date(), 'dd-MMM-yyyy')
+  const fileName = `${propertyName.replace(/\s+/g, '_')}_Cashbook_Ledger_${dateStr}.xlsx`
+
+  // Running balance (oldest -> newest), matching the table
+  const count = filteredTransactions.value.length
+  const balances = new Array(count)
+  let running = 0
+  for (let i = count - 1; i >= 0; i--) {
+    const t = filteredTransactions.value[i]
+    running += (Number(t.inRWF) || 0) - (Number(t.outRWF) || 0)
+    balances[i] = running
+  }
+
+  const rows = []
+
+  const titleStyle = { font: { name: 'Segoe UI', sz: 16, bold: true, color: { rgb: '1E1B4B' } } }
+  const subtitleStyle = { font: { name: 'Segoe UI', sz: 11, italic: true, color: { rgb: '4B5563' } } }
+  const headerStyle = {
+    font: { name: 'Segoe UI', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+    fill: { fgColor: { rgb: '312E81' } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: thinBorder('D1D5DB')
+  }
+  const headerRightStyle = { ...headerStyle, alignment: { horizontal: 'right', vertical: 'center' } }
+
+  const cellBorder = thinBorder('E5E7EB')
+  const baseFont = { name: 'Segoe UI', sz: 10, color: { rgb: '374151' } }
+  const zebraFill = { fgColor: { rgb: 'F8FAFC' } }
+
+  const textStyle = { font: baseFont, alignment: { horizontal: 'left', vertical: 'center' }, border: cellBorder }
+  const textZebraStyle = { ...textStyle, fill: zebraFill }
+  const numStyle = { font: baseFont, alignment: { horizontal: 'right', vertical: 'center' }, border: cellBorder }
+  const numZebraStyle = { ...numStyle, fill: zebraFill }
+  const incomeStyle = {
+    font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: '16A34A' } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: cellBorder
+  }
+  const incomeZebraStyle = { ...incomeStyle, fill: zebraFill }
+  const expenseStyle = {
+    font: { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: 'DC2626' } },
+    alignment: { horizontal: 'left', vertical: 'center' },
+    border: cellBorder
+  }
+  const expenseZebraStyle = { ...expenseStyle, fill: zebraFill }
+
+  rows.push([{ v: propertyName, t: 's', s: titleStyle }])
+  rows.push([{ v: 'Cashbook Transaction Ledger', t: 's', s: titleStyle }])
+  rows.push([{ v: `Generated on ${format(new Date(), 'dd MMMM yyyy, HH:mm')}`, t: 's', s: subtitleStyle }])
+  rows.push([{ v: `Showing ${filteredTransactions.value.length} of ${transactions.value.length} transactions`, t: 's', s: subtitleStyle }])
+  rows.push([])
+
+  rows.push([
+    { v: 'Date', t: 's', s: headerStyle },
+    { v: 'Description', t: 's', s: headerStyle },
+    { v: 'Category', t: 's', s: headerStyle },
+    { v: 'Type', t: 's', s: headerStyle },
+    { v: 'Original Amount', t: 's', s: headerRightStyle },
+    { v: 'Currency', t: 's', s: headerStyle },
+    { v: 'Exchange Rate', t: 's', s: headerRightStyle },
+    { v: 'Amount (RWF)', t: 's', s: headerRightStyle },
+    { v: 'Running Balance (RWF)', t: 's', s: headerRightStyle }
+  ])
+
+  filteredTransactions.value.forEach((t, index) => {
+    const date = format(new Date(t.date), 'dd MMM yyyy')
+    const refs = [t.guestSource, t.reference].filter(Boolean).join(' • ')
+    const description = `${t.description || ''} ${t.guestSource || t.reference ? `(${refs})` : ''}`
+    const rate = t.currency === 'USD' ? (Number(t.exchangeRate) || 0) : null
+    const balance = Number(balances[index]) || 0
+    const original = Number(t.amountOriginal) || 0
+    const amountRWF = Number(t.amountRWF) || 0
+
+    const isZebra = index % 2 === 1
+    const rowText = isZebra ? textZebraStyle : textStyle
+    const rowNum = isZebra ? numZebraStyle : numStyle
+    let typeStyle = rowText
+    if (t.type === 'income' || t.type === 'in') {
+      typeStyle = isZebra ? incomeZebraStyle : incomeStyle
+    } else if (t.type === 'expense' || t.type === 'out') {
+      typeStyle = isZebra ? expenseZebraStyle : expenseStyle
+    }
+
+    rows.push([
+      { v: date, t: 's', s: rowText },
+      { v: description, t: 's', s: rowText },
+      { v: t.category || '', t: 's', s: rowText },
+      { v: t.type || '', t: 's', s: typeStyle },
+      { v: original, t: 'n', s: rowNum },
+      { v: t.currency || 'RWF', t: 's', s: rowText },
+      { v: rate, t: rate === null ? 's' : 'n', s: rowNum },
+      { v: amountRWF, t: 'n', s: rowNum },
+      { v: balance, t: 'n', s: rowNum }
+    ])
+  })
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  worksheet['!cols'] = [
+    { wch: 15 }, { wch: 45 }, { wch: 18 }, { wch: 10 }, { wch: 15 },
+    { wch: 10 }, { wch: 15 }, { wch: 15 }, { wch: 18 }
+  ]
+
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Ledger')
+  XLSX.writeFile(workbook, fileName)
 }
 </script>
 

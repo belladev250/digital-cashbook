@@ -113,7 +113,7 @@ import { UserPlus, Trash2, Edit2, CheckCircle2, ShieldCheck } from 'lucide-vue-n
 import { db, firebaseConfig } from '../firebase/config'
 import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth'
-import { collection, query, onSnapshot, doc, setDoc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore'
+import { collection, query, where, onSnapshot, doc, setDoc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore'
 import { useAuthStore } from '../stores/auth'
 
 const authStore = useAuthStore()
@@ -133,13 +133,13 @@ const form = reactive({
 
 onMounted(async () => {
   // Fetch Users
-  const q = query(collection(db, 'cb_users'))
+  const q = query(collection(db, 'cb_users'), where('tenantId', '==', authStore.tenantId))
   onSnapshot(q, (snapshot) => {
     users.value = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
   })
 
   // Fetch Properties
-  const propSnap = await getDocs(collection(db, 'cb_properties'))
+  const propSnap = await getDocs(query(collection(db, 'cb_properties'), where('tenantId', '==', authStore.tenantId)))
   properties.value = propSnap.docs.map(doc => ({ id: doc.id, name: doc.data().name }))
 })
 
@@ -217,6 +217,7 @@ const handleAdd = async () => {
       email: form.email,
       role: form.role,
       propertyIds: form.propertyIds,
+      tenantId: authStore.tenantId,
       createdAt: new Date()
     })
     

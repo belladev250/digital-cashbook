@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Snapshot of the live Firebase build (reference only)
+live-backup/

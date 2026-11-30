@@ -270,7 +270,7 @@ const inventoryStore = useInventoryStore()
 const { fetchBatches } = useInventory()
 const authStore = useAuthStore()
 
-const products = computed(() => inventoryStore.products)
+const products = computed(() => inventoryStore.activeProducts)
 const activeCycle = computed(() => inventoryStore.activeCycle)
 
 const loading = ref(false)

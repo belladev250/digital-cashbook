@@ -56,7 +56,7 @@
             <div class="thank-you mt-4">
               <p>Thank you for your business!</p>
               <p>Please keep this receipt for your records.</p>
-              <p class="issued-by">Issued by Bookello</p>
+              <p class="issued-by">Issued by Bookello Core</p>
             </div>
           </div>
         </div>

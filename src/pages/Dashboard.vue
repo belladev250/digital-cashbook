@@ -174,7 +174,7 @@ import IncomeExpenseChart from '../components/Dashboard/IncomeExpenseChart.vue'
 import { format } from 'date-fns'
 
 const { transactions, stats, fetchTransactions } = useTransactions()
-const { products, valuations, fetchProducts, fetchAllBatches } = useInventory()
+const { activeProducts: products, valuations, fetchProducts, fetchAllBatches } = useInventory()
 const { payables, fetchPayables, totalDebt } = usePayables()
 const authStore = useAuthStore()
 const currencyTab = ref('RWF')

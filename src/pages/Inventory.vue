@@ -39,7 +39,7 @@
         <div class="stat-icon info"><Package :size="20" /></div>
         <div class="stat-data">
           <p class="stat-label">Total Products</p>
-          <h3>{{ products.length }}</h3>
+          <h3>{{ activeProducts.length }}</h3>
         </div>
       </div>
       <div class="card stat-card">
@@ -194,6 +194,9 @@
                   <button class="btn btn-sm btn-ghost text-primary" title="Edit Product" @click="editProduct(p)">
                     <Edit :size="18" />
                   </button>
+                  <button class="btn btn-sm btn-ghost text-danger" title="Delete Product" @click="openDeleteDialog(p)">
+                    <Trash2 :size="18" />
+                  </button>
                 </div>
                 <span v-else class="text-muted text-xs italic">View Only</span>
               </td>
@@ -291,6 +294,15 @@
       @close="closeMovementForm"
       @success="fetchProducts"
     />
+
+    <DeleteProductDialog
+      v-if="productToDelete"
+      :product="productToDelete"
+      @close="productToDelete = null"
+      @success="handleProductDeleted"
+    />
+
+    <div v-if="toastMessage" class="toast-success" role="status">{{ toastMessage }}</div>
   </div>
 </template>
 
@@ -307,18 +319,21 @@ import {
   MinusCircle,
   TrendingUp,
   TrendingDown,
-  Edit 
+  Edit,
+  Trash2
 } from 'lucide-vue-next'
 import { useInventory } from '../composables/useInventory'
 import { useAuthStore } from '../stores/auth'
 import ProductForm from '../components/Inventory/ProductForm.vue'
 import BatchForm from '../components/Inventory/BatchForm.vue'
 import MovementForm from '../components/Inventory/MovementForm.vue'
+import DeleteProductDialog from '../components/Inventory/DeleteProductDialog.vue'
 import PaginationControls from '../components/PaginationControls.vue'
 import { format } from 'date-fns'
 
 const { 
   products, 
+  activeProducts,
   loading, 
   batchesHistory, 
   loadingBatches, 
@@ -339,6 +354,9 @@ const showBatchForm = ref(false)
 const showMovementForm = ref(false)
 const selectedProduct = ref(null)
 const currencyTab = ref('RWF')
+const productToDelete = ref(null)
+const toastMessage = ref('')
+let toastTimer = null
 
 // Pagination
 const currentPage = ref(1)
@@ -366,7 +384,7 @@ watch(() => authStore.currentPropertyId, () => {
 })
 
 const filteredProducts = computed(() => {
-  return products.value.filter(p => {
+  return activeProducts.value.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(search.value.toLowerCase()) ||
                          p.category.toLowerCase().includes(search.value.toLowerCase())
     const matchesCategory = !filterCategory.value || p.category === filterCategory.value
@@ -444,12 +462,12 @@ watch([search, filterCategory, currencyTab, filterStartDate, filterEndDate], () 
 })
 
 const activeCategories = computed(() => {
-  return [...new Set(products.value.map(p => p.category))]
+  return [...new Set(activeProducts.value.map(p => p.category))]
 })
 
 // Updated to use product.currentStock (remaining system stock) instead of historic data
 const lowStockCount = computed(() => {
-  return products.value.filter(p => p.currentStock <= (p.lowStockLevel || 0)).length
+  return activeProducts.value.filter(p => p.currentStock <= (p.lowStockLevel || 0)).length
 })
 
 // Active property-wide reactive valuation figures
@@ -506,9 +524,35 @@ const closeMovementForm = () => {
   showMovementForm.value = false
   selectedProduct.value = null
 }
+
+const openDeleteDialog = (product) => {
+  if (!authStore.isManager) return
+  productToDelete.value = product
+}
+
+const handleProductDeleted = (product) => {
+  clearTimeout(toastTimer)
+  toastMessage.value = `"${product.name}" was deleted. You can now register it again as a new product.`
+  toastTimer = setTimeout(() => { toastMessage.value = '' }, 5000)
+}
 </script>
 
 <style scoped>
+.toast-success {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 1100;
+  max-width: 360px;
+  background: #16a34a;
+  color: #fff;
+  padding: 0.875rem 1.125rem;
+  border-radius: 0.5rem;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; gap: 1rem; }
 
 @media (max-width: 640px) {

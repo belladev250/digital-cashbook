@@ -61,10 +61,16 @@ export function useAudits() {
     if (!auditSnap.exists()) throw new Error('Audit not found')
     const auditData = auditSnap.data()
 
+    // A product deleted after this count was recorded must not get stock back
+    const productRef = doc(db, 'inv_products', auditData.productId)
+    const productSnap = await getDoc(productRef)
+    if (productSnap.exists() && productSnap.data().status === 'Deleted') {
+      throw new Error('This product has been deleted, so its stock count can no longer be approved.')
+    }
+
     const firestoreBatch = writeBatch(db)
 
     // 1. Update Product Stock
-    const productRef = doc(db, 'inv_products', auditData.productId)
     firestoreBatch.update(productRef, {
       currentStock: auditData.physicalStock,
       updatedAt: serverTimestamp()

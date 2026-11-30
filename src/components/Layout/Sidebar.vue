@@ -13,7 +13,7 @@
           <LayoutDashboard :size="24" />
         </div>
         <div class="logo-text">
-          <span class="brand">Bookello</span>
+          <span class="brand">Bookello Core</span>
           <span class="app-name">{{ authStore.currentProperty?.name || 'CORE' }}</span>
         </div>
         <button @click="uiStore.closeSidebar()" class="mobile-close-btn">
@@ -22,7 +22,7 @@
       </div>
 
       <nav class="nav-menu">
-        <router-link to="/" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
+        <router-link to="/dashboard" class="nav-link" active-class="active" @click="handleNavClick" v-if="authStore.isManager">
           <LayoutDashboard :size="20" />
           <span>Dashboard</span>
         </router-link>
@@ -73,6 +73,11 @@
         <template v-if="authStore.isAdmin">
           <div class="nav-divider">Admin</div>
           
+          <router-link to="/platform" class="nav-link" active-class="active" v-if="authStore.isSuperAdmin" @click="handleNavClick">
+            <Layers :size="20" />
+            <span>Workspaces</span>
+          </router-link>
+
           <router-link to="/properties" class="nav-link" active-class="active" v-if="authStore.isAdmin" @click="handleNavClick">
             <Hotel :size="20" />
             <span>Properties</span>
@@ -126,6 +131,7 @@ import {
   ShoppingCart,
   ClipboardCheck,
   Hotel,
+  Layers,
   X
 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'

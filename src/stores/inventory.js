@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { db } from '../firebase/config'
 import { useAuthStore } from './auth'
 import { 
@@ -18,6 +18,9 @@ export const useInventoryStore = defineStore('inventory', () => {
   const authStore = useAuthStore()
   const activeCycle = ref(null)
   const products = ref([])
+  // Products shown in day-to-day lists. Deleted products stay in `products`
+  // so history (sales, movements, reports) can still resolve their names and prices.
+  const activeProducts = computed(() => products.value.filter(p => p.status !== 'Deleted'))
   const batches = ref([])
   const sales = ref([])
   const movements = ref([])
@@ -184,6 +187,7 @@ export const useInventoryStore = defineStore('inventory', () => {
   return {
     activeCycle,
     products,
+    activeProducts,
     batches,
     sales,
     movements,

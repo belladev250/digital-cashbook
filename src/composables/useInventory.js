@@ -24,6 +24,7 @@ export function useInventory() {
   
   // Bind directly to global reactive store state
   const products = computed(() => inventoryStore.products)
+  const activeProducts = computed(() => inventoryStore.activeProducts)
   const loading = computed(() => inventoryStore.loading.products)
   const batchesHistory = computed(() => inventoryStore.batches)
   const loadingBatches = computed(() => inventoryStore.loading.batches)
@@ -90,6 +91,102 @@ export function useInventory() {
       ...data,
       updatedAt: serverTimestamp()
     })
+  }
+
+  // Soft-delete a product registered by mistake.
+  // The product document is kept (marked 'Deleted') so every sale, stock movement,
+  // intake and report that references it stays intact. Any stock still on hand is
+  // written off with a PRODUCT_DELETED movement so it no longer counts in current
+  // stock value, while reports for earlier dates remain unchanged.
+  const deleteProduct = async (product, reason = '') => {
+    if (!authStore.currentPropertyId) throw new Error('No property selected')
+    if (!authStore.isManager) throw new Error('You do not have permission to delete products.')
+    if (!product?.id) throw new Error('No product selected')
+
+    const productRef = doc(db, 'inv_products', product.id)
+    const productSnap = await getDoc(productRef)
+    if (!productSnap.exists()) throw new Error('Product not found')
+    const pData = productSnap.data()
+    if (pData.status === 'Deleted') throw new Error('This product has already been deleted.')
+
+    const note = reason.trim()
+    const movementReason = note
+      ? `Product deleted (registered in error): ${note}`
+      : 'Product deleted (registered in error)'
+
+    const firestoreBatch = writeBatch(db)
+    let writtenOffQty = 0
+    let writtenOffValue = 0
+
+    // 1. Write off stock remaining in batches
+    const batchesQ = query(
+      collection(db, 'inv_batches'),
+      where('propertyId', '==', authStore.currentPropertyId),
+      where('productId', '==', product.id),
+      where('remainingQuantity', '>', 0)
+    )
+    const batchesSnap = await getDocs(batchesQ)
+
+    batchesSnap.docs.forEach(batchDoc => {
+      const b = batchDoc.data()
+      const qty = b.remainingQuantity || 0
+      const buyPrice = b.unitBuyPrice || pData.unitBuyPrice || 0
+      writtenOffQty += qty
+      writtenOffValue += qty * buyPrice
+
+      firestoreBatch.update(batchDoc.ref, {
+        remainingQuantity: 0,
+        writtenOffAt: serverTimestamp()
+      })
+      firestoreBatch.set(doc(collection(db, 'inv_movements')), {
+        propertyId: authStore.currentPropertyId,
+        productId: product.id,
+        productName: pData.name || '',
+        batchId: batchDoc.id,
+        type: 'PRODUCT_DELETED',
+        quantity: qty,
+        buyPrice,
+        reason: movementReason,
+        date: serverTimestamp()
+      })
+    })
+
+    // Legacy products tracked without batches
+    if (batchesSnap.empty && (pData.currentStock || 0) > 0) {
+      const qty = pData.currentStock
+      const buyPrice = pData.unitBuyPrice || 0
+      writtenOffQty += qty
+      writtenOffValue += qty * buyPrice
+      firestoreBatch.set(doc(collection(db, 'inv_movements')), {
+        propertyId: authStore.currentPropertyId,
+        productId: product.id,
+        productName: pData.name || '',
+        batchId: null,
+        type: 'PRODUCT_DELETED',
+        quantity: qty,
+        buyPrice,
+        reason: movementReason,
+        date: serverTimestamp()
+      })
+    }
+
+    // 2. Mark the product as deleted (kept for history, hidden from active lists)
+    firestoreBatch.update(productRef, {
+      status: 'Deleted',
+      currentStock: 0,
+      deletedStockQuantity: writtenOffQty,
+      deletedStockValue: writtenOffValue,
+      deleteReason: note,
+      deletedAt: serverTimestamp(),
+      deletedBy: {
+        uid: authStore.user?.uid || null,
+        email: authStore.user?.email || null
+      },
+      updatedAt: serverTimestamp()
+    })
+
+    await firestoreBatch.commit()
+    return { writtenOffQty, writtenOffValue }
   }
 
   const addBatch = async (data) => {
@@ -531,12 +628,14 @@ export function useInventory() {
 
   return {
     products,
+    activeProducts,
     loading,
     batchesHistory,
     loadingBatches,
     fetchProducts,
     addProduct,
     updateProduct,
+    deleteProduct,
     addBatch,
     fetchBatches,
     fetchAllBatches,

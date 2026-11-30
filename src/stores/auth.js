@@ -1,20 +1,24 @@
 import { defineStore } from 'pinia'
 import { auth, db } from '../firebase/config'
-import { 
-  signInWithEmailAndPassword, 
-  signOut, 
-  onAuthStateChanged 
+import {
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
 } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
+
+const SUPER_ADMIN_EMAIL = 'adminbookello@gmail.com'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null,
     role: null,
+    tenantId: null,
     properties: [],
     currentPropertyId: localStorage.getItem('lastPropertyId') || null,
     loading: true,
-    error: null
+    error: null,
+    isSuspended: false
   }),
 
   actions: {
@@ -23,16 +27,30 @@ export const useAuthStore = defineStore('auth', {
         onAuthStateChanged(auth, async (user) => {
           if (user) {
             this.user = user
-            await this.fetchUserRole(user.uid)
-            await this.fetchProperties()
-            
-            // Set default property if none selected
-            if (!this.currentPropertyId && this.properties.length > 0) {
-              this.currentPropertyId = this.properties[0].id
+            try {
+              this.isSuspended = false
+              await this.fetchUserRole(user.uid)
+              await this.fetchProperties()
+
+              // Set default property if none selected
+              if (!this.currentPropertyId && this.properties.length > 0) {
+                this.currentPropertyId = this.properties[0].id
+              }
+            } catch (err) {
+              console.error('Auth init error:', err)
+              this.isSuspended = true
+              this.user = null
+              this.role = null
+              this.tenantId = null
+              this.properties = []
+              this.currentPropertyId = null
+              await signOut(auth)
             }
           } else {
             this.user = null
             this.role = null
+            this.tenantId = null
+            this.isSuspended = false
           }
           this.loading = false
           resolve(user)
@@ -42,75 +60,140 @@ export const useAuthStore = defineStore('auth', {
 
     async fetchUserRole(uid) {
       try {
-        const userDoc = await getDoc(doc(db, 'cb_users', uid))
+        const { doc, getDoc, setDoc, collection, getDocs, query, limit, writeBatch } =
+          await import('firebase/firestore')
+
+        const userRef = doc(db, 'cb_users', uid)
+        const userDoc = await getDoc(userRef)
+        let role = 'accountant'
+        let tenantId = uid
+
         if (userDoc.exists()) {
-          this.role = userDoc.data().role
+          const data = userDoc.data()
+          role = data.role
+          tenantId = data.tenantId || uid
+          this.role = role
+          this.tenantId = tenantId
+
+          if (data.status === 'suspended') {
+            this.isSuspended = true
+            throw new Error('Your account has been suspended by the platform administrator.')
+          }
+
+          // Staff accounts inherit the suspension status of their workspace owner
+          if (role !== 'admin') {
+            const ownerDoc = await getDoc(doc(db, 'cb_users', tenantId))
+            if (ownerDoc.exists() && ownerDoc.data().status === 'suspended') {
+              this.isSuspended = true
+              throw new Error('Your workspace has been suspended. Please contact your workspace administrator.')
+            }
+          }
+
+          if (!data.tenantId) {
+            await setDoc(userRef, { tenantId: uid }, { merge: true })
+          }
         } else {
           // Check if any users exist in the system
-          const { collection, getDocs, limit, query } = await import('firebase/firestore')
           const usersSnap = await getDocs(query(collection(db, 'cb_users'), limit(1)))
-          
+
           if (usersSnap.empty) {
             // No users exist yet! Make this user the first Admin
-            const { setDoc } = await import('firebase/firestore')
-            await setDoc(doc(db, 'cb_users', uid), {
+            await setDoc(userRef, {
               email: this.user.email,
               role: 'admin',
+              tenantId: uid,
               name: 'Initial Admin',
               createdAt: new Date()
             })
             this.role = 'admin'
+            this.tenantId = uid
           } else {
-            this.role = 'accountant' // Default for others
+            await setDoc(userRef, {
+              email: this.user.email,
+              role: 'accountant',
+              tenantId: uid,
+              name: 'Staff Account',
+              createdAt: new Date()
+            })
+            this.role = 'accountant'
+            this.tenantId = uid
+          }
+        }
+
+        // One-time backfill: tag legacy properties/users with this admin's tenantId
+        if (this.role === 'admin' && this.tenantId === uid) {
+          const batch = writeBatch(db)
+          let needsCommit = false
+
+          const propsSnap = await getDocs(query(collection(db, 'cb_properties')))
+          propsSnap.forEach((d) => {
+            if (!d.data().tenantId) {
+              batch.update(d.ref, { tenantId: uid })
+              needsCommit = true
+            }
+          })
+
+          const usersSnap = await getDocs(query(collection(db, 'cb_users')))
+          usersSnap.forEach((d) => {
+            if (!d.data().tenantId) {
+              batch.update(d.ref, { tenantId: uid })
+              needsCommit = true
+            }
+          })
+
+          if (needsCommit) {
+            await batch.commit()
+            console.log('Automatic multi-tenancy legacy backfill completed safely.')
           }
         }
       } catch (err) {
-        console.error("Error fetching role:", err)
+        console.error('Error fetching role / migration:', err)
+        throw err
       }
     },
 
     async fetchProperties() {
       try {
-        const { collection, getDocs, query, where } = await import('firebase/firestore')
-        let snap = { empty: true, docs: [] };
-        
+        const { collection, getDocs, query, where, addDoc } = await import('firebase/firestore')
+        let snap = { empty: true, docs: [] }
+
         if (this.role === 'admin') {
-          // Admins see all properties
-          const q = query(collection(db, 'cb_properties'))
-          snap = await getDocs(q)
+          // Admins see all properties in their own workspace
+          snap = await getDocs(
+            query(collection(db, 'cb_properties'), where('tenantId', '==', this.tenantId))
+          )
         } else {
-          // Others see only properties they are assigned to
-          // This assumes a 'users' array in property doc or a mapping collection
-          // For now, let's assume they have a 'propertyIds' array in their user doc
+          // Others see only properties they are assigned to (propertyIds on their user doc)
           const userDoc = await getDoc(doc(db, 'cb_users', this.user.uid))
           const propertyIds = userDoc.data()?.propertyIds || []
-          
+
           if (propertyIds.length === 0) {
             this.properties = []
             return
           }
-          
-          const chunkSize = 30;
-          const propertyPromises = [];
+
+          const chunkSize = 30
+          const propertyPromises = []
           for (let i = 0; i < propertyIds.length; i += chunkSize) {
-            const chunk = propertyIds.slice(i, i + chunkSize);
-            const q = query(collection(db, 'cb_properties'), where('__name__', 'in', chunk));
-            propertyPromises.push(getDocs(q));
+            const chunk = propertyIds.slice(i, i + chunkSize)
+            const q = query(collection(db, 'cb_properties'), where('__name__', 'in', chunk))
+            propertyPromises.push(getDocs(q))
           }
-          
-          const snaps = await Promise.all(propertyPromises);
+
+          const snaps = await Promise.all(propertyPromises)
           snap = {
             empty: snaps.every(s => s.empty),
             docs: snaps.flatMap(s => s.docs)
-          };
+          }
         }
+
         if (snap.empty && this.role === 'admin') {
-          const { addDoc } = await import('firebase/firestore')
           const newDoc = await addDoc(collection(db, 'cb_properties'), {
             name: 'Default Property',
+            tenantId: this.tenantId,
             createdAt: new Date()
           })
-          this.properties = [{ id: newDoc.id, name: 'Default Property' }]
+          this.properties = [{ id: newDoc.id, name: 'Default Property', tenantId: this.tenantId }]
           this.currentPropertyId = newDoc.id
           localStorage.setItem('lastPropertyId', newDoc.id)
         } else {
@@ -122,14 +205,13 @@ export const useAuthStore = defineStore('auth', {
           }
         }
       } catch (err) {
-        console.error("Error fetching properties:", err)
+        console.error('Error fetching properties:', err)
       }
     },
 
     async selectProperty(id) {
       this.currentPropertyId = id
       localStorage.setItem('lastPropertyId', id)
-      // We might want to reload data here or trigger a refresh
     },
 
     async login(email, password) {
@@ -153,11 +235,9 @@ export const useAuthStore = defineStore('auth', {
         this.properties = []
         this.currentPropertyId = null
         localStorage.removeItem('lastPropertyId')
-        
-        // Redirect will be handled by the router guard or we can do it manually
         window.location.href = '/login'
       } catch (err) {
-        console.error("Logout error:", err)
+        console.error('Logout error:', err)
       }
     }
   },
@@ -167,6 +247,7 @@ export const useAuthStore = defineStore('auth', {
     isManager: (state) => state.role === 'manager' || state.role === 'admin',
     isAccountant: (state) => state.role === 'accountant' || state.role === 'manager' || state.role === 'admin',
     isAuthenticated: (state) => !!state.user,
+    isSuperAdmin: (state) => state.user?.email === SUPER_ADMIN_EMAIL,
     currentProperty: (state) => state.properties.find(p => p.id === state.currentPropertyId)
   }
 })

@@ -1,0 +1,22 @@
+# robots.txt - Bookello Core
+User-agent: *
+Allow: /
+Allow: /login
+
+# Block crawlers from secure, authenticated dashboards and administrative controls
+Disallow: /dashboard
+Disallow: /cashbook
+Disallow: /cash-handling
+Disallow: /payroll
+Disallow: /reports
+Disallow: /properties
+Disallow: /users
+Disallow: /settings
+Disallow: /platform
+Disallow: /inventory
+Disallow: /daily-sales
+Disallow: /inventory-audit
+Disallow: /payables
+
+# Sitemap location
+Sitemap: https://bookellocore.com/sitemap.xml

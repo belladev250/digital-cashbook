@@ -256,7 +256,7 @@ const inventoryStore = useInventoryStore()
 const { cycles, fetchCycles, closeCycle, deleteCycle } = useCycles()
 const authStore = useAuthStore()
 
-const products = computed(() => inventoryStore.products)
+const products = computed(() => inventoryStore.activeProducts)
 const activeCycle = computed(() => inventoryStore.activeCycle)
 const cycleLoading = computed(() => inventoryStore.loading.cycle)
 const openNewCycle = inventoryStore.openNewCycle

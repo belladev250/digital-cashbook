@@ -90,8 +90,11 @@
 import { ref, reactive, onMounted } from 'vue'
 import { Plus, Hotel, Edit } from 'lucide-vue-next'
 import { db } from '../firebase/config'
-import { collection, query, onSnapshot, doc, setDoc, addDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, query, where, onSnapshot, doc, setDoc, addDoc, serverTimestamp } from 'firebase/firestore'
 import { format } from 'date-fns'
+import { useAuthStore } from '../stores/auth'
+
+const authStore = useAuthStore()
 
 const properties = ref([])
 const showAddModal = ref(false)
@@ -105,7 +108,7 @@ const form = reactive({
 })
 
 onMounted(() => {
-  const q = query(collection(db, 'cb_properties'))
+  const q = query(collection(db, 'cb_properties'), where('tenantId', '==', authStore.tenantId))
   onSnapshot(q, (snapshot) => {
     properties.value = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
   })
@@ -117,11 +120,13 @@ const handleSubmit = async () => {
     if (editingProperty.value) {
       await setDoc(doc(db, 'cb_properties', editingProperty.value.id), {
         ...form,
+        tenantId: authStore.tenantId,
         updatedAt: serverTimestamp()
       }, { merge: true })
     } else {
       await addDoc(collection(db, 'cb_properties'), {
         ...form,
+        tenantId: authStore.tenantId,
         createdAt: serverTimestamp()
       })
     }
